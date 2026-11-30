@@ -929,6 +929,85 @@ fn test_length_adds_up_over_pieces() {
     }
 }
 
+/// A cubic through `(x, x²)`-like poles with two simple knots `gap`
+/// apart, the span between them far shorter than its distance to the
+/// origin.
+fn curve_with_a_short_span(gap: f64, offset: f64) -> BSplineCurve {
+    let poles = (1..=6)
+        .map(|i| Point::new(offset + 0.1 * i as f64, 0.01 * (i * i) as f64, 0.0))
+        .collect();
+    BSplineCurve::new(
+        3,
+        poles,
+        vec![0.0, 0.5, 0.5 + gap, 1.0],
+        vec![4, 1, 1, 4],
+        false,
+    )
+    .unwrap()
+}
+
+#[test]
+fn test_length_of_a_short_span_takes_a_few_rules() {
+    // The span's share of the error is in proportion to its width, far
+    // below the rounding of points at its distance from the origin: its
+    // integrand must be free of that rounding, or the quadrature halves
+    // it to the bottom.
+    for (gap, offset) in [(1e-9, 0.0), (1e-11, 0.0), (1e-6, 1e3)] {
+        let curve = curve_with_a_short_span(gap, offset);
+        let mut net = [[0.0; 4]; math::LARGE];
+        curve.span_bezier_points(0.5 + 0.5 * gap, &mut net);
+        let net = &mut net[..=3];
+        translate_to_first_point(net);
+        let evaluations = std::cell::Cell::new(0);
+        let speed = |t| {
+            evaluations.set(evaluations.get() + 1);
+            bezier_speed(net, t)
+        };
+        let share = 1e-9 * gap;
+        let length = crate::math::numeric::quadrature::integrate(&speed, 0.0, 1.0, share);
+        assert!(
+            evaluations.get() <= 3 * 15,
+            "{gap}: {} evaluations",
+            evaluations.get()
+        );
+        let chord = curve.point_at(0.5).distance(curve.point_at(0.5 + gap));
+        // The net of so short a span, and the chord, are only as good as
+        // rounding at the curve's distance from the origin.
+        let rounding = 4.0 * f64::EPSILON * (1.0 + offset);
+        assert!((length - chord).abs() <= rounding, "{length} vs {chord}");
+    }
+}
+
+#[test]
+fn test_length_with_a_short_span_adds_up_over_pieces() {
+    for gap in [1e-9, 1e-11, 1e-13] {
+        let curve = curve_with_a_short_span(gap, 0.0);
+        let whole = curve.length(1e-9);
+        let (low, high) = curve.split_at(0.5).unwrap();
+        let pieces = low.length(1e-10) + high.length(1e-10);
+        assert!((whole - pieces).abs() <= 1e-9, "{gap}: {whole} vs {pieces}");
+    }
+}
+
+#[test]
+fn test_length_of_a_rational_net_moved_to_its_first_point() {
+    // Moving a weighted net keeps its speed.
+    let mut net = [
+        [0.3, 0.1, 0.2, 1.0],
+        [1.2 * 2.0, 0.5 * 2.0, 0.1 * 2.0, 2.0],
+        [2.0 * 0.5, -0.4 * 0.5, 0.3 * 0.5, 0.5],
+        [3.1, 0.2, 0.0, 1.0],
+    ];
+    let before: Vec<f64> = (0..=10)
+        .map(|i| bezier_speed(&net, i as f64 / 10.0))
+        .collect();
+    translate_to_first_point(&mut net);
+    for (i, &speed) in before.iter().enumerate() {
+        let after = bezier_speed(&net, i as f64 / 10.0);
+        assert!((after - speed).abs() <= 1e-14 * speed, "{after} vs {speed}");
+    }
+}
+
 #[test]
 fn test_refine_knots_beyond_the_stack() {
     // Enough knots that the rational poles refine on the heap; the

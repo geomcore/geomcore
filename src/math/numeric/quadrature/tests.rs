@@ -32,6 +32,32 @@ fn test_smooth_integrals_meet_the_error() {
 }
 
 #[test]
+fn test_an_integrand_not_finite_throughout_ends_at_once() {
+    for value in [f64::NAN, f64::INFINITY] {
+        let evaluations = std::cell::Cell::new(0);
+        let f = |_: f64| {
+            evaluations.set(evaluations.get() + 1);
+            value
+        };
+        assert!(!integrate(&f, 0.0, 1.0, 1e-9).is_finite());
+        assert!(
+            evaluations.get() <= 3 * 15,
+            "{} evaluations",
+            evaluations.get()
+        );
+    }
+}
+
+#[test]
+fn test_one_point_not_finite_is_halved_away() {
+    // The middle node of the whole interval is an end of both halves,
+    // where no node lies.
+    let f = |x: f64| if x == 0.0 { f64::NAN } else { x * x };
+    let value = integrate(&f, -1.0, 1.0, 1e-12);
+    assert!((value - 2.0 / 3.0).abs() <= 1e-14, "{value}");
+}
+
+#[test]
 fn test_any_error_ends() {
     let f = |x: f64| x.abs().sqrt();
     for max_error in [0.0, -1.0, f64::NAN] {

@@ -1341,7 +1341,9 @@ impl<P: TierPoint> GenericBSplineCurve<P> {
             .map(|span| {
                 let (a, b) = (span[0], span[1]);
                 self.span_bezier_points(0.5 * (a + b), &mut net);
-                let net = &net[..=degree];
+                let net = &mut net[..=degree];
+                translate_to_first_point(net);
+                let net = &*net;
                 let share = max_length_error * (b - a) / (last - first);
                 quadrature::integrate(&|t| bezier_speed(net, t), 0.0, 1.0, share)
             })
@@ -1926,6 +1928,24 @@ fn bezier_speed(net: &[[f64; 4]], t: f64) -> f64 {
     let tangent: [f64; 3] = std::array::from_fn(|c| d[c] * w - h[c] * d[3]);
     let [x, y, z] = tangent;
     (x * x + y * y + z * z).sqrt() / (w * w)
+}
+
+/// Moves the homogeneous control points `net` so that the first one lies
+/// at the origin, which keeps the speed. De Casteljau then rounds in
+/// proportion to the piece's own size rather than to its distance from
+/// the origin: on a piece far shorter than that distance, that rounding
+/// would swamp the speed, and the quadrature, asked for an error in
+/// proportion to the piece's parameter width, would halve it to the bottom.
+fn translate_to_first_point(net: &mut [[f64; 4]]) {
+    let [x, y, z, w] = net[0];
+    // The weight lane moves by nothing.
+    let first = [x / w, y / w, z / w, 0.0];
+    for point in net {
+        let weight = point[3];
+        for c in 0..4 {
+            point[c] -= first[c] * weight;
+        }
+    }
 }
 
 #[cfg(test)]
