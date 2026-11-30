@@ -9,6 +9,17 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-11-30
+
+Patches cut and boxed in closed form. A plane across a sphere, a
+cylinder or a cone patch takes a few microseconds, and an oblique plane
+across a torus patch less than half as long as before. Every trimmed
+patch's tight box now touches the patch on every side. Circles and
+ellipses close to a sphere or a cylinder are read by their stretches
+within the tolerance, as near a cone, and keep the parameter each
+contact was found at. A B-spline's length no longer takes seconds on a
+very short knot span.
+
 ### Changed
 
 - An oblique plane patch across a torus patch takes about 330 µs instead
@@ -4430,7 +4441,8 @@ Behaviour, in Rust and Python alike:
 - Golden-fixture validation of all numeric results at 1e-7 tolerance, and
   criterion throughput benchmarks (`docs/benchmarks.md`).
 
-[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.52.0...HEAD
+[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.53.0...HEAD
+[0.53.0]: https://github.com/geomcore/geomcore/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/geomcore/geomcore/compare/v0.51.0...v0.52.0
 [0.51.0]: https://github.com/geomcore/geomcore/compare/v0.50.0...v0.51.0
 [0.50.0]: https://github.com/geomcore/geomcore/compare/v0.49.0...v0.50.0
