@@ -44,20 +44,36 @@ const MAX_DEPTH: u32 = 30;
 /// difference of the two rules tells, halving each interval whose share
 /// of `max_error` (in proportion to its width) it misses. An interval
 /// stops halving once that difference is down to rounding, or after
-/// [`MAX_DEPTH`] halvings, so that any `max_error` ends.
+/// [`MAX_DEPTH`] halvings, so that any `max_error` ends. A rule that is
+/// not finite is halved once, which moves the middle node, the one an
+/// isolated bad point is likeliest to be, to an end, where no node lies;
+/// if a half is still not finite, the integrand is not finite throughout
+/// and the result is taken as it comes, rather than after halving to the
+/// bottom.
 pub(crate) fn integrate(f: &impl Fn(f64) -> f64, a: f64, b: f64, max_error: f64) -> f64 {
-    integrate_from(f, a, b, max_error, 0)
+    integrate_from(f, a, b, max_error, 0, false)
 }
 
-fn integrate_from(f: &impl Fn(f64) -> f64, a: f64, b: f64, max_error: f64, depth: u32) -> f64 {
+fn integrate_from(
+    f: &impl Fn(f64) -> f64,
+    a: f64,
+    b: f64,
+    max_error: f64,
+    depth: u32,
+    halved_from_not_finite: bool,
+) -> f64 {
     let (kronrod, gauss) = rules(f, a, b);
+    let finite = kronrod.is_finite();
     let rounding = 50.0 * f64::EPSILON * kronrod.abs();
-    if (kronrod - gauss).abs() <= max_error.max(rounding) || depth == MAX_DEPTH {
+    if (kronrod - gauss).abs() <= max_error.max(rounding)
+        || depth == MAX_DEPTH
+        || (!finite && halved_from_not_finite)
+    {
         return kronrod;
     }
     let middle = 0.5 * (a + b);
-    integrate_from(f, a, middle, 0.5 * max_error, depth + 1)
-        + integrate_from(f, middle, b, 0.5 * max_error, depth + 1)
+    integrate_from(f, a, middle, 0.5 * max_error, depth + 1, !finite)
+        + integrate_from(f, middle, b, 0.5 * max_error, depth + 1, !finite)
 }
 
 /// The 15-point Kronrod and 7-point Gauss results over `[a, b]`.

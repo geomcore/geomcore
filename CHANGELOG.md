@@ -67,6 +67,18 @@ the Python distribution are versioned in lockstep.
 
 ### Fixed
 
+- A B-spline's length takes microseconds when the curve has a very short
+  knot span (#520). With two simple knots 1e-9 apart, `length(1e-9)`
+  took 24 s: the span's share of the error, in proportion to its
+  parameter width, was about 1e-18, below the rounding of its speed,
+  which de Casteljau computed at the scale of the control points'
+  coordinates, so the quadrature halved it to the bottom. Each span's
+  Bézier net is now moved to its first point before integrating, which
+  keeps the speed and scales its rounding to the piece's own size. The
+  quadrature also halves a rule that is not finite only once more: a NaN
+  span, as from knots a subnormal apart, ended after about 2³⁰ rules.
+  An ordinary curve's length costs 1% more instructions, the same wall
+  time.
 - A circle or an ellipse a few tolerances across, lying close to a
   sphere, a cylinder or a cone, reports each contact at the parameter it
   was found at, inside the trimmed curve's range (#516). The parameter
