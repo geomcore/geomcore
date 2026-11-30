@@ -77,6 +77,8 @@ the Python distribution are versioned in lockstep.
   keeps the speed and scales its rounding to the piece's own size. The
   quadrature also halves a rule that is not finite only once more: a NaN
   span, as from knots a subnormal apart, ended after about 2³⁰ rules.
+  An ordinary curve's length costs 1% more instructions, the same wall
+  time.
 - A circle or an ellipse a few tolerances across, lying close to a
   sphere, a cylinder or a cone, reports each contact at the parameter it
   was found at, inside the trimmed curve's range (#516). The parameter
