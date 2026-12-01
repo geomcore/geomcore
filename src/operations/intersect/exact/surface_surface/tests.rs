@@ -272,6 +272,144 @@ fn test_plane_sections_lie_on_their_surface() {
 }
 
 #[test]
+fn test_plane_near_tangent_to_a_cone_over_its_reference_reach_is_a_ruling() {
+    // #526: an apex-only answer on an angle alone missed a ruling that
+    // stays within tolerance over the cone's reference reach.
+    let cases = [
+        (
+            Tolerance::DEFAULT,
+            (
+                [22.760443926826497, 48.82057536951537, 11.388938268868507],
+                [
+                    -0.7077057819295784,
+                    -0.7052670089736768,
+                    -0.04184462064313494,
+                ],
+                [-0.6683923955425669, 0.6491602780400383, 0.3631012792539419],
+            ),
+            (
+                [23.557083868548787, 48.52486308722433, 10.273893398899721],
+                [0.1992778071950109, 0.6005842204254997, -0.7743300005394619],
+                [0.2572772872266353, -0.7945244310302705, -0.5500357497229871],
+                0.5030818345852953,
+                0.8803421406166378,
+            ),
+        ),
+        (
+            Tolerance::DEFAULT,
+            (
+                [-35.120021905330916, -27.689463794646407, 47.58458000707819],
+                [-0.2927071620468423, -0.8256363774276106, -0.482335038696854],
+                [-0.21722716902322803, 0.5486553930856378, -0.807334885085612],
+            ),
+            (
+                [-34.479500254287096, -26.353635992216805, 47.22568854741564],
+                [
+                    0.21119132092791826,
+                    -0.2697030209860569,
+                    -0.9394990720781556,
+                ],
+                [0.6058693269325942, 0.7903770223934016, -0.0907001717461757],
+                0.7400299767043294,
+                0.7349843253402097,
+            ),
+        ),
+        (
+            Tolerance::DEFAULT,
+            (
+                [-29.03129741166697, -28.678379412992825, -27.07346940883233],
+                [-0.5698910895904421, 0.5570046936371135, -0.6041274015235892],
+                [-0.11304788634379896, 0.6750623486712104, 0.7290480099415325],
+            ),
+            (
+                [-30.15222020886583, -28.38378921562523, -27.654587989442263],
+                [0.326843467392094, 0.4885496515755597, 0.8090071605174534],
+                [0.27972640611952027, 0.7676570115212333, -0.5765898458885192],
+                0.60754069688908,
+                0.7098684744135482,
+            ),
+        ),
+        (
+            Tolerance::new(1e-4, 1e-12, 1e-9).unwrap(),
+            (
+                [-43185.407037915, 26633.169282874904, 3980.235213873904],
+                [0.48274213248256226, 0.475838590138971, 0.7352126696818716],
+                [
+                    -0.6079721129327175,
+                    0.7863388113931515,
+                    -0.10973232701867226,
+                ],
+            ),
+            (
+                [-44013.77106923104, 27596.57975679951, 3082.9059904324718],
+                [0.3457482741377464, 0.936986433084445, -0.05014534022677412],
+                [
+                    0.8402518671171703,
+                    -0.33295463154369526,
+                    -0.4279229056029969,
+                ],
+                0.3920206386125054,
+                495.23616218982056,
+            ),
+        ),
+    ];
+    for (tol, plane, cone) in cases {
+        let vector = |v: [f64; 3]| Vector::new(v[0], v[1], v[2]);
+        let point = |p: [f64; 3]| Point::new(p[0], p[1], p[2]);
+        let frame = |o: [f64; 3], x: [f64; 3], y: [f64; 3]| {
+            let (x, y) = (vector(x), vector(y));
+            Frame::from_axes(point(o), x, y, x.cross(y)).unwrap()
+        };
+        let plane = Plane::from_frame(frame(plane.0, plane.1, plane.2));
+        let cone = Cone::from_frame(frame(cone.0, cone.1, cone.2), cone.3, cone.4).unwrap();
+        let PlaneConeIntersection::TangentLine(line) = plane.intersect_exact(&cone, tol) else {
+            panic!("expected the ruling");
+        };
+        let reach = cone_reference_reach(&cone, tol);
+        for t in [-reach, 0.0, reach] {
+            let p = line.point_at(t);
+            assert!(plane.contains(p, tol), "{p:?} is off the plane");
+            assert!(cone.contains(p, tol), "{p:?} is off the cone");
+        }
+    }
+}
+
+#[test]
+fn test_a_plane_missing_a_narrow_cone_by_more_than_tolerance_meets_only_its_apex() {
+    // #526: the nearest generator strays `sin(gamma_p - gamma)` per unit
+    // length from the plane. Here that is five confusions at the
+    // reference circle, about 20 from the apex of this narrow cone.
+    let tol = Tolerance::DEFAULT;
+    let phi = 0.05_f64;
+    let cone = Cone::from_frame(Frame::WORLD, phi, 1.0).unwrap();
+    let reach = cone.apex().distance(Point::ORIGIN).hypot(1.0);
+    let turned = phi + (5.0 * tol.confusion / reach).asin();
+    let normal = Vector::new(turned.cos(), 0.0, -turned.sin());
+    let plane = Plane::new(cone.apex(), normal).unwrap();
+    assert!(matches!(
+        plane.intersect_exact(&cone, tol),
+        PlaneConeIntersection::ApexPoint(_)
+    ));
+}
+
+#[test]
+fn test_a_plane_cutting_just_into_a_cone_through_its_apex_keeps_both_lines() {
+    // #526: the reach decides only the plane that misses the cone. Turned
+    // 1e-8 into it, the plane cuts two generators about 1e-4 apart at unit
+    // distance, too far apart to be read as one tangent line.
+    let tol = Tolerance::DEFAULT;
+    let phi = 0.5_f64;
+    let cone = Cone::from_frame(Frame::WORLD, phi, 1.0).unwrap();
+    let turned = phi - 1e-8;
+    let normal = Vector::new(turned.cos(), 0.0, -turned.sin());
+    let plane = Plane::new(cone.apex(), normal).unwrap();
+    let PlaneConeIntersection::TwoLines(first, second) = plane.intersect_exact(&cone, tol) else {
+        panic!("expected two generators");
+    };
+    assert!(first.point_at(1.0).distance(second.point_at(1.0)) > 1e-5);
+}
+
+#[test]
 fn test_plane_cone_intersection_degenerate() {
     let tol = Tolerance::DEFAULT;
     let cone = Cone::from_frame(Frame::WORLD, 0.4, 2.0).unwrap();

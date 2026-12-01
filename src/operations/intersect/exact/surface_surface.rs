@@ -827,6 +827,19 @@ impl IntersectExact<Cylinder> for Plane {
     }
 }
 
+/// How far a cone's placement reaches from its apex: the length of a
+/// generator from the apex to the reference circle. A cone placed at its
+/// apex, with no reference circle, reaches across the tolerance's model.
+fn cone_reference_reach(cone: &Cone, tol: Tolerance) -> f64 {
+    let axial = cone.frame().origin().distance(cone.apex());
+    let reach = axial.hypot(cone.reference_radius());
+    if reach > tol.confusion {
+        reach
+    } else {
+        tol.confusion / tol.angular
+    }
+}
+
 impl IntersectExact<Cone> for Plane {
     type Output = PlaneConeIntersection;
 
@@ -844,7 +857,10 @@ impl IntersectExact<Cone> for Plane {
     ///
     /// Whether the plane is parallel to a generator (a tangent line through
     /// the apex, a parabola off it) is decided on the angle between the
-    /// plane and the nearest generator, within `tol.angular`.
+    /// plane and the nearest generator, within `tol.angular`. A plane
+    /// through the apex that misses every other point of the cone is still
+    /// tangent along its nearest generator when that generator stays within
+    /// `tol.confusion` of it out to the cone's reference circle.
     ///
     /// # Examples
     ///
@@ -881,8 +897,19 @@ impl IntersectExact<Cone> for Plane {
         if sigma.abs() <= tol.confusion {
             // Through the apex: generators satisfy
             // cos(theta) = -cos(phi)*s / (sin(phi)*sin_gamma).
+            // Short of `gamma_p` the plane meets the cone at the apex alone,
+            // its nearest generator `sin(gamma_p - gamma) = cos(phi + gamma)`
+            // per unit length off it. Within confusion of the plane over
+            // the cone's reference reach, that generator is a tangent line:
+            // the angle alone says nothing of how far it strays. A plane
+            // across the axis has no nearest generator.
             if gamma < gamma_p - tol.angular {
-                return PlaneConeIntersection::ApexPoint(apex);
+                let off = phi.cos() * s.abs() - phi.sin() * sin_gamma;
+                if sin_gamma <= tol.angular
+                    || sigma.abs() + cone_reference_reach(cone, tol) * off > tol.confusion
+                {
+                    return PlaneConeIntersection::ApexPoint(apex);
+                }
             }
             let e1 = (n - a * s) * (1.0 / sin_gamma);
             let e2 = a.cross(e1);
