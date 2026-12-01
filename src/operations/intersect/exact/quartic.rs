@@ -2629,10 +2629,12 @@ impl OtherCone {
     }
 
     /// One Newton step on `A s² + 2βs + γ` at `along`, kept on the same
-    /// side of the quadratic's vertex and accepted only when it moves the
-    /// point closer to the cone: the root can leave the second cone by
-    /// more than the confusion at moderate distances, while near a good
-    /// root the residual is cancellation noise and the step is not.
+    /// side of the quadratic's vertex and only where it brings the point
+    /// closer to the cone: the root read from the discriminant's closed
+    /// form can leave the second cone by more than the confusion at
+    /// moderate distances. The quadratic is evaluated at the point,
+    /// `(w·a₂)² − cos² φ |w|²`, not from its expanded coefficients, whose
+    /// cancellation near a good root is larger than the residual.
     #[inline]
     fn polish_along(
         &self,
@@ -2640,25 +2642,20 @@ impl OtherCone {
         direction: Vector,
         leading: f64,
         half_linear: f64,
-        constant: f64,
         along: f64,
     ) -> f64 {
+        let quadratic = |s: f64| {
+            let w = base + direction * s - self.cone.apex;
+            let height = w.dot(self.cone.axis);
+            height.mul_add(height, -self.cos_squared * w.square_magnitude())
+        };
         let slope = leading.mul_add(along, half_linear);
-        if slope == 0.0 || !slope.is_finite() {
-            return along;
-        }
-        let linear = half_linear + half_linear;
-        let value = leading.mul_add(along * along, linear.mul_add(along, constant));
+        let value = quadratic(along);
         let candidate = along - value / (2.0 * slope);
-        if !candidate.is_finite() {
-            return along;
-        }
-        let candidate_slope = leading.mul_add(candidate, half_linear);
-        if candidate_slope * slope <= 0.0 {
-            return along;
-        }
-        let distance = |at| self.cone.offset(base + direction * at).0.abs();
-        if distance(candidate) < distance(along) {
+        // A NaN fails every comparison, so it keeps `along`.
+        if leading.mul_add(candidate, half_linear) * slope > 0.0
+            && quadratic(candidate).abs() < value.abs()
+        {
             candidate
         } else {
             along
@@ -2682,7 +2679,7 @@ impl Other for OtherCone {
         } else {
             -constant / (root + half_linear)
         };
-        self.polish_along(base, direction, leading, half_linear, constant, along)
+        self.polish_along(base, direction, leading, half_linear, along)
     }
 
     #[inline]

@@ -1893,16 +1893,16 @@ impl IntersectExact<Sphere> for Sphere {
                     tol,
                 );
             if touches_outside || touches_inside {
-                // At a near tangency the radical-plane point can be far
-                // from a small inner sphere. The midpoint of the nearest
-                // points on the centre line is half their gap from each.
-                let (first, second) = if touches_outside {
-                    (c1 + dir * r1, c2 - dir * r2)
+                // The radical plane's point can be far from a small inner
+                // sphere at a near tangency. The midpoint of the spheres'
+                // nearest points on the centre line, `c1 ± dir r1` and
+                // `c2 ± dir r2`, is half their gap from each.
+                let reach = if touches_outside {
+                    r1 - r2
                 } else {
-                    let side = (r1 - r2).signum();
-                    (c1 + dir * (side * r1), c2 + dir * (side * r2))
+                    (r1 + r2).copysign(r1 - r2)
                 };
-                SphereSphereIntersection::TangentPoint(first + (second - first) * 0.5)
+                SphereSphereIntersection::TangentPoint(c1 + (axis + dir * reach) * 0.5)
             } else {
                 // `d` is strictly between the two tangencies, so
                 // `r1^2 - a^2` is positive, and dir is unit.
