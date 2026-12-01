@@ -340,7 +340,7 @@ impl IntersectExact<Ellipse> for Line {
             self,
             &conic,
             |p| ellipse.contains(p, tol),
-            |p| ellipse.parameter_in_bounds(ellipse.parameter_of(p, tol), tol),
+            |p| ellipse.parameter_in_bounds(ellipse.project_point(p, tol).parameter, tol),
             tol,
         )
     }
@@ -385,7 +385,7 @@ impl IntersectExact<Parabola> for Line {
             self,
             &conic,
             |p| parabola.contains(p, tol),
-            |p| parabola.parameter_of(p, tol),
+            |p| parabola.project_point(p, tol).parameter,
             tol,
         )
     }
@@ -430,7 +430,7 @@ impl IntersectExact<Hyperbola> for Line {
             self,
             &conic,
             |p| hyperbola.contains(p, tol),
-            |p| hyperbola.parameter_of(p, tol),
+            |p| hyperbola.project_point(p, tol).parameter,
             tol,
         )
     }
@@ -661,8 +661,18 @@ impl IntersectExact<Circle2D> for Circle2D {
         let n = w * (1.0 / d);
         let a = (r1 * r1 - r2 * r2 + d * d) / (2.0 * d);
         let base = c1 + n * a;
-        if (d - out).abs() <= tol.confusion || (d - inn).abs() <= tol.confusion {
-            CircleCircle2DIntersection::Tangent(base)
+        let touches_outside = (d - out).abs() <= tol.confusion;
+        if touches_outside || (d - inn).abs() <= tol.confusion {
+            // At a near tangency the radical-line foot can be far from a
+            // small inner circle. The midpoint of the nearest points on
+            // the centre line is half their gap from each.
+            let (first, second) = if touches_outside {
+                (c1 + n * r1, c2 - n * r2)
+            } else {
+                let side = (r1 - r2).signum();
+                (c1 + n * (side * r1), c2 + n * (side * r2))
+            };
+            CircleCircle2DIntersection::Tangent(first + (second - first) * 0.5)
         } else {
             let h = (r1 * r1 - a * a).max(0.0).sqrt();
             let perp = n.perpendicular();

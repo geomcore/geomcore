@@ -460,7 +460,7 @@ fn conic_conic_hits<A: Conic, B: Conic>(
     let hit = |t: f64, p: Point, multiplicity: u32| CurveCurveHit {
         first_parameter: conic.parameter_in_bounds(t, tol),
         point: p,
-        second_parameter: other.parameter_in_bounds(other.parameter_of(p, tol), tol),
+        second_parameter: other.parameter_in_bounds(other.project_point(p, tol).parameter, tol),
         multiplicity,
     };
     // Coplanar when either conic lies in the other's plane: solving in

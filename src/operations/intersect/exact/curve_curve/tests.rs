@@ -303,6 +303,22 @@ fn test_line3d_in_plane_thin_ellipse_far_origin() {
 }
 
 #[test]
+fn test_a_near_inner_circle_tangency_is_within_tolerance_of_both_circles() {
+    // #524: the radical-line foot magnifies a small inner gap when the
+    // radii are much larger than the centre distance.
+    let tol = Tolerance::new(1e-9, 1e-12, 1e-9).unwrap();
+    let first = Circle2D::new(Point2D::ORIGIN, 0.1).unwrap();
+    let second = Circle2D::new(Point2D::new(1.0001e-9, 0.0), 0.1000000015).unwrap();
+    let CircleCircle2DIntersection::Tangent(point) = first.intersect_exact(&second, tol) else {
+        panic!("expected a tangent point");
+    };
+    for circle in [&first, &second] {
+        let distance = (point.distance(circle.center()) - circle.radius()).abs();
+        assert!(distance <= tol.confusion, "{distance}");
+    }
+}
+
+#[test]
 fn test_circle2d_intersect_circle() {
     let tol = Tolerance::DEFAULT;
     let c1 = Circle2D::new(Point2D::ORIGIN, 2.0).unwrap();
