@@ -2647,13 +2647,13 @@ impl OtherCone {
         let quadratic = |s: f64| {
             let w = base + direction * s - self.cone.apex;
             let height = w.dot(self.cone.axis);
-            height.mul_add(height, -self.cos_squared * w.square_magnitude())
+            height * height - self.cos_squared * w.square_magnitude()
         };
-        let slope = leading.mul_add(along, half_linear);
+        let slope = leading * along + half_linear;
         let value = quadratic(along);
         let candidate = along - value / (2.0 * slope);
         // A NaN fails every comparison, so it keeps `along`.
-        if leading.mul_add(candidate, half_linear) * slope > 0.0
+        if (leading * candidate + half_linear) * slope > 0.0
             && quadratic(candidate).abs() < value.abs()
         {
             candidate
