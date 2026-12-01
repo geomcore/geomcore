@@ -37,6 +37,53 @@ fn check_substitution<S: Quadric>(quadric: &S, implicit: &dyn Fn(Point) -> f64) 
 }
 
 #[test]
+fn test_an_arc_within_tolerance_of_a_plane_is_a_contact() {
+    // #525: the arc crosses the plane twice and stays within tolerance of
+    // it all along its range, while its whole turn leaves it: the plane's
+    // test declines the whole circle, and the arc still meets the plane.
+    let tol = Tolerance::DEFAULT;
+    let frame = |o: [f64; 3], x: [f64; 3], y: [f64; 3]| {
+        let (x, y) = (Vector::new(x[0], x[1], x[2]), Vector::new(y[0], y[1], y[2]));
+        Frame::from_axes(Point::new(o[0], o[1], o[2]), x, y, x.cross(y)).unwrap()
+    };
+    let circle = Circle::from_frame(
+        frame(
+            [-0.5173618176242298, -35.576310853052014, 45.687315163324506],
+            [0.9393244108618086, 0.0875027958825943, 0.33168194384356403],
+            [
+                0.24489287238547117,
+                -0.8481317086635471,
+                -0.4697872771949507,
+            ],
+        ),
+        0.7559363294383014,
+    )
+    .unwrap();
+    let plane = Plane::from_frame(frame(
+        [1.133493275181607, -34.850188049605755, 46.635787421138645],
+        [
+            -0.5145056337985501,
+            -0.6461295191840589,
+            -0.5637380572823952,
+        ],
+        [-0.8231566484212011, 0.5563280164297181, 0.11363217104038129],
+    ));
+    let range = (4.404354636870561, 6.2282208470951455);
+    let ConicSurfaceIntersection::Hits(hits) =
+        intersect_conic_quadric_in(&circle, &plane, Some(range), tol)
+    else {
+        panic!("expected a contact");
+    };
+    assert!(
+        hits.iter()
+            .any(|hit| (range.0..=range.1).contains(&hit.parameter))
+    );
+    for hit in &hits {
+        assert!(plane.signed_distance(circle.point_at(hit.parameter)).abs() <= tol.confusion);
+    }
+}
+
+#[test]
 fn test_a_circle_near_a_plane_keeps_its_crossings_at_every_scale() {
     // #525: a parameter-space band grew with the model, merging two
     // crossings at scale 1000 while the same shapes crossed at scale 1.
