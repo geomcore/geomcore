@@ -68,6 +68,7 @@ const RUN_SAMPLES: usize = 64;
 /// With a `range`, the contacts are those of the arc over it, each at its
 /// parameter in the range; without one, at its parameter in `[0, 2π)`. A
 /// range of a whole turn or more is the whole conic.
+#[inline]
 pub(super) fn closed_conic_near<C: Conic, Q: Quadric>(
     conic: &C,
     quadric: &Q,

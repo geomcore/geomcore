@@ -254,7 +254,7 @@ impl Quadric for Plane {
             a * frame.x_direction().dot(normal),
             b * frame.y_direction().dot(normal),
         );
-        room >= 0.0 && c.mul_add(c, d * d) <= room * room
+        room >= 0.0 && c * c + d * d <= room * room
     }
 }
 
