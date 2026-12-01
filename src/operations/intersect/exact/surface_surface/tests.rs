@@ -375,6 +375,41 @@ fn test_plane_near_tangent_to_a_cone_over_its_reference_reach_is_a_ruling() {
 }
 
 #[test]
+fn test_a_plane_missing_a_narrow_cone_by_more_than_tolerance_meets_only_its_apex() {
+    // #526: the nearest generator strays `sin(gamma_p - gamma)` per unit
+    // length from the plane. Here that is five confusions at the
+    // reference circle, about 20 from the apex of this narrow cone.
+    let tol = Tolerance::DEFAULT;
+    let phi = 0.05_f64;
+    let cone = Cone::from_frame(Frame::WORLD, phi, 1.0).unwrap();
+    let reach = cone.apex().distance(Point::ORIGIN).hypot(1.0);
+    let turned = phi + (5.0 * tol.confusion / reach).asin();
+    let normal = Vector::new(turned.cos(), 0.0, -turned.sin());
+    let plane = Plane::new(cone.apex(), normal).unwrap();
+    assert!(matches!(
+        plane.intersect_exact(&cone, tol),
+        PlaneConeIntersection::ApexPoint(_)
+    ));
+}
+
+#[test]
+fn test_a_plane_cutting_just_into_a_cone_through_its_apex_keeps_both_lines() {
+    // #526: the reach decides only the plane that misses the cone. Turned
+    // 1e-8 into it, the plane cuts two generators about 1e-4 apart at unit
+    // distance, too far apart to be read as one tangent line.
+    let tol = Tolerance::DEFAULT;
+    let phi = 0.5_f64;
+    let cone = Cone::from_frame(Frame::WORLD, phi, 1.0).unwrap();
+    let turned = phi - 1e-8;
+    let normal = Vector::new(turned.cos(), 0.0, -turned.sin());
+    let plane = Plane::new(cone.apex(), normal).unwrap();
+    let PlaneConeIntersection::TwoLines(first, second) = plane.intersect_exact(&cone, tol) else {
+        panic!("expected two generators");
+    };
+    assert!(first.point_at(1.0).distance(second.point_at(1.0)) > 1e-5);
+}
+
+#[test]
 fn test_plane_cone_intersection_degenerate() {
     let tol = Tolerance::DEFAULT;
     let cone = Cone::from_frame(Frame::WORLD, 0.4, 2.0).unwrap();
