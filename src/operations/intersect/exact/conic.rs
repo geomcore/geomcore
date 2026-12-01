@@ -177,19 +177,34 @@ pub(crate) trait Quadric:
 
     /// For a circle or ellipse of semi-axes `a`, `b` centered at `origin`
     /// whose section leaves a first-order trigonometric equation, the
-    /// scale of that equation's terms for [`solve_trig_linear`]; `None`
-    /// when the double-angle terms remain.
+    /// number of equation units per unit of distance for
+    /// [`solve_trig_linear`]; `None` when the double-angle terms remain.
     fn linear_trig_scale(&self, _origin: Point, _a: f64, _b: f64) -> Option<f64> {
         None
     }
 
     /// Whether the whole conic lies on the surface, for a conic that
-    /// [`near_section::closed_conic_near`] declined. Only an ellipse or a
+    /// [`near_section::closed_conic_near`] declined (a plane's test is
+    /// exact and goes first). Only an ellipse or a
     /// circle can lie on a sphere or a cylinder, and one that reaches this
     /// strays more than a few tolerances from the surface at a sample: by
     /// default none does.
     fn holds<C: Conic>(&self, _conic: &C, _tol: Tolerance) -> bool {
         false
+    }
+
+    /// Whether the circle or ellipse `conic` reads as within `distance`
+    /// of the surface all along, to send it to
+    /// [`near_section::closed_conic_near`]: by default at its five
+    /// samples.
+    #[inline]
+    fn reads_within<C: Conic>(&self, conic: &C, distance: f64) -> bool {
+        let equation = self.equation();
+        conic
+            .shape()
+            .samples()
+            .iter()
+            .all(|&t| equation.signed_distance(conic.point_at(t)).abs() <= distance)
     }
 }
 
@@ -197,26 +212,49 @@ impl Quadric for Plane {
     const LINEAR: bool = true;
 
     #[inline]
-    fn linear_trig_scale(&self, origin: Point, a: f64, b: f64) -> Option<f64> {
-        Some((origin - self.frame().origin()).magnitude() + a + b)
+    fn linear_trig_scale(&self, _origin: Point, _a: f64, _b: f64) -> Option<f64> {
+        Some(1.0)
     }
 
-    /// Any conic lies on a plane through its origin whose normal turns
-    /// onto its own while moving the conic by at most the confusion
-    /// tolerance.
+    /// Any conic lies on a plane when both its centre offset and the
+    /// farthest point its tilt can move are together within confusion.
     // Left to `#[inline]`, whether it is inlined into
     // `intersect_conic_quadric` turns on changes elsewhere in the crate,
     // 4–7% of the plane's conic intersections.
     #[inline(always)]
     fn holds<C: Conic>(&self, conic: &C, tol: Tolerance) -> bool {
         let frame = conic.frame();
-        let angular = tol.angular_for_extent(conic.shape().extent());
-        frame
+        let extent = conic.shape().extent();
+        let reach = if extent.is_finite() {
+            extent
+        } else {
+            tol.confusion / tol.angular
+        };
+        let offset = (frame.origin() - self.frame().origin())
+            .dot(self.normal_direction())
+            .abs();
+        let tilt = frame
             .z_direction()
             .cross(self.normal_direction())
-            .magnitude()
-            <= angular
-            && self.contains(frame.origin(), tol)
+            .magnitude();
+        offset + tilt * reach <= tol.confusion
+    }
+
+    /// Along an ellipse the distance to a plane is `E + C cos t + D sin t`,
+    /// farthest at `|E| + hypot(C, D)`: no sample can miss a dip. Compared
+    /// squared, without the root.
+    #[inline]
+    fn reads_within<C: Conic>(&self, conic: &C, distance: f64) -> bool {
+        let ConicShape::Ellipse { a, b } = conic.shape() else {
+            return false;
+        };
+        let (frame, normal) = (conic.frame(), self.normal_direction());
+        let room = distance - (frame.origin() - self.frame().origin()).dot(normal).abs();
+        let (c, d) = (
+            a * frame.x_direction().dot(normal),
+            b * frame.y_direction().dot(normal),
+        );
+        room >= 0.0 && c * c + d * d <= room * room
     }
 }
 
@@ -224,10 +262,11 @@ impl Quadric for Sphere {
     /// On a circle, `α² + β²` is constant, so the section's second-degree
     /// terms fold into the constant.
     #[inline]
-    fn linear_trig_scale(&self, origin: Point, a: f64, b: f64) -> Option<f64> {
+    fn linear_trig_scale(&self, _origin: Point, a: f64, b: f64) -> Option<f64> {
         if a == b {
-            let scale = (origin - self.center()).magnitude() + a + self.radius();
-            Some(scale * scale)
+            // `|p-c|²-r²` moves by `2|p-c|` per unit of distance from the
+            // sphere, `2r` where the conic meets it.
+            Some(2.0 * self.radius())
         } else {
             None
         }
@@ -339,12 +378,16 @@ pub(crate) fn intersect_conic_quadric_in<C: Conic, S: Quadric>(
     range: Option<(f64, f64)>,
     tol: Tolerance,
 ) -> ConicSurfaceIntersection {
-    if !S::LINEAR
-        && let Some(near) = near_section::closed_conic_near(conic, quadric, range, tol)
-    {
+    // A plane's test is exact, so it goes first: a conic lying in the
+    // plane need not read its stretches. Another surface's samples can
+    // miss where the conic leaves it.
+    if S::LINEAR && quadric.holds(conic, tol) {
+        return ConicSurfaceIntersection::Coincident;
+    }
+    if let Some(near) = near_section::closed_conic_near(conic, quadric, range, tol) {
         return near;
     }
-    if quadric.holds(conic, tol) {
+    if !S::LINEAR && quadric.holds(conic, tol) {
         return ConicSurfaceIntersection::Coincident;
     }
     let frame = conic.frame();

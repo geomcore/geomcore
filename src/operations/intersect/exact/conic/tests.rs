@@ -37,6 +37,113 @@ fn check_substitution<S: Quadric>(quadric: &S, implicit: &dyn Fn(Point) -> f64) 
 }
 
 #[test]
+fn test_an_arc_within_tolerance_of_a_plane_is_a_contact() {
+    // #525: the arc crosses the plane twice and stays within tolerance of
+    // it all along its range, while its whole turn leaves it: the plane's
+    // test declines the whole circle, and the arc still meets the plane.
+    let tol = Tolerance::DEFAULT;
+    let frame = |o: [f64; 3], x: [f64; 3], y: [f64; 3]| {
+        let (x, y) = (Vector::new(x[0], x[1], x[2]), Vector::new(y[0], y[1], y[2]));
+        Frame::from_axes(Point::new(o[0], o[1], o[2]), x, y, x.cross(y)).unwrap()
+    };
+    let circle = Circle::from_frame(
+        frame(
+            [-0.5173618176242298, -35.576310853052014, 45.687315163324506],
+            [0.9393244108618086, 0.0875027958825943, 0.33168194384356403],
+            [
+                0.24489287238547117,
+                -0.8481317086635471,
+                -0.4697872771949507,
+            ],
+        ),
+        0.7559363294383014,
+    )
+    .unwrap();
+    let plane = Plane::from_frame(frame(
+        [1.133493275181607, -34.850188049605755, 46.635787421138645],
+        [
+            -0.5145056337985501,
+            -0.6461295191840589,
+            -0.5637380572823952,
+        ],
+        [-0.8231566484212011, 0.5563280164297181, 0.11363217104038129],
+    ));
+    let range = (4.404354636870561, 6.2282208470951455);
+    let ConicSurfaceIntersection::Hits(hits) =
+        intersect_conic_quadric_in(&circle, &plane, Some(range), tol)
+    else {
+        panic!("expected a contact");
+    };
+    assert!(
+        hits.iter()
+            .any(|hit| (range.0..=range.1).contains(&hit.parameter))
+    );
+    for hit in &hits {
+        assert!(plane.signed_distance(circle.point_at(hit.parameter)).abs() <= tol.confusion);
+    }
+}
+
+#[test]
+fn test_a_circle_near_a_plane_keeps_its_crossings_at_every_scale() {
+    // #525: a parameter-space band grew with the model, merging two
+    // crossings at scale 1000 while the same shapes crossed at scale 1.
+    let tol = Tolerance::new(1e-4, 1e-12, 1e-9).unwrap();
+    let scale = 1000.0;
+    let tilt = 0.3f64;
+    let height = scale * tilt.sin() - 50.0 * tol.confusion;
+    let circle = Circle::from_frame(
+        Frame::from_axes(
+            Point::new(0.0, 0.0, height),
+            Vector::X,
+            Vector::new(0.0, tilt.cos(), tilt.sin()),
+            Vector::new(0.0, -tilt.sin(), tilt.cos()),
+        )
+        .unwrap(),
+        scale,
+    )
+    .unwrap();
+    let plane = Plane::new(Point::ORIGIN, Vector::Z).unwrap();
+    let crate::CircleSurfaceIntersection::Hits(hits) = circle.intersect_exact(&plane, tol) else {
+        panic!("expected two crossings");
+    };
+    assert_eq!(hits.len(), 2);
+    assert!(hits.iter().all(|hit| hit.multiplicity == 1));
+    assert!((hits[0].parameter - 4.706572).abs() < 1e-4);
+    assert!((hits[1].parameter - 4.718206).abs() < 1e-4);
+}
+
+#[test]
+fn test_a_circle_near_a_sphere_keeps_its_crossings_at_every_scale() {
+    // #525: the sphere's equation is in squared length; its band must
+    // account for one distance changing it by about twice the reach.
+    let tol = Tolerance::new(1e-4, 1e-12, 1e-9).unwrap();
+    let scale = 1000.0;
+    let depth = 500.0 * tol.confusion;
+    let d = ((scale + depth).powi(2) - (0.3 * scale).powi(2)).sqrt() - 0.5 * scale;
+    let circle = Circle::from_frame(
+        Frame::from_axes(
+            Point::new(d, 0.0, 0.3 * scale),
+            Vector::X,
+            Vector::Y,
+            Vector::Z,
+        )
+        .unwrap(),
+        0.5 * scale,
+    )
+    .unwrap();
+    let sphere = Sphere::new(Point::ORIGIN, scale).unwrap();
+    let crate::CircleSurfaceIntersection::Hits(hits) = circle.intersect_exact(&sphere, tol) else {
+        panic!("expected two crossings");
+    };
+    assert_eq!(hits.len(), 2);
+    assert!((hits[0].parameter - 0.02098962).abs() < 1e-8, "{hits:?}");
+    assert!(
+        (hits[1].parameter - (std::f64::consts::TAU - 0.02098962)).abs() < 1e-8,
+        "{hits:?}"
+    );
+}
+
+#[test]
 fn test_substitutions_match_the_implicit_equations() {
     let plane = Plane::new(Point::new(0.1, 0.2, -0.3), Vector::new(0.3, -0.2, 1.0)).unwrap();
     let (po, n) = (plane.frame().origin(), plane.axis().direction());

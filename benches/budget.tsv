@@ -37,11 +37,11 @@ conic_quadric	conic_quadric/ellipse/plane	1203291
 conic_quadric	conic_quadric/ellipse/sphere	8057422
 conic_quadric	conic_quadric/hyperbola/cone	8954747
 conic_quadric	conic_quadric/hyperbola/cylinder	8841303
-conic_quadric	conic_quadric/hyperbola/plane	944853
+conic_quadric	conic_quadric/hyperbola/plane	969830
 conic_quadric	conic_quadric/hyperbola/sphere	7931685
 conic_quadric	conic_quadric/parabola/cone	7847142
 conic_quadric	conic_quadric/parabola/cylinder	6747587
-conic_quadric	conic_quadric/parabola/plane	677158
+conic_quadric	conic_quadric/parabola/plane	711862
 conic_quadric	conic_quadric/parabola/sphere	6618718
 curve_offset_2d	curve_offset_2d/bspline	566660
 curve_offset_2d	curve_offset_2d/ellipse	458109
@@ -100,7 +100,7 @@ intersect_dispatch	intersect/circle_cylinder/typed	8393115
 intersect_dispatch	intersect/cone_cylinder_around_a_sphere/elementary	4183349
 intersect_dispatch	intersect/cone_cylinder_around_a_sphere/erased	4245813
 intersect_dispatch	intersect/cone_cylinder_around_a_sphere/routed	3993909
-intersect_dispatch	intersect/cone_cylinder_around_a_sphere/typed	2206005
+intersect_dispatch	intersect/cone_cylinder_around_a_sphere/typed	2236725
 intersect_dispatch	intersect/cones_sharing_an_apex/elementary	8795403
 intersect_dispatch	intersect/cones_sharing_an_apex/erased	8897916
 intersect_dispatch	intersect/cones_sharing_an_apex/routed	8529895
