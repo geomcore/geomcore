@@ -102,6 +102,25 @@ pub(crate) trait Conic: PointExtrema {
     fn parameter_in_bounds(&self, t: f64, _tol: Tolerance) -> f64 {
         t
     }
+
+    /// The parameter of the foot of `point`, a point within a few
+    /// tolerances of the conic. `parameter_of` inverts the conic's
+    /// equation, which is exact on the curve only: off it, the parameter
+    /// can map several tolerances from `point`. One Newton step on the
+    /// squared distance takes it to the foot, at a fraction of the cost of
+    /// [`project_point`](PointExtrema::project_point).
+    #[inline]
+    fn foot_parameter(&self, point: Point, tol: Tolerance) -> f64 {
+        let t = self.parameter_of(point, tol);
+        let offset = self.point_at(t) - point;
+        let first = self.derivative(t, 1);
+        let curvature = first.dot(first) + offset.dot(self.derivative(t, 2));
+        if curvature > 0.0 {
+            t - offset.dot(first) / curvature
+        } else {
+            t
+        }
+    }
 }
 
 impl Conic for Circle {
@@ -112,6 +131,11 @@ impl Conic for Circle {
     #[inline]
     fn parameter_in_bounds(&self, t: f64, tol: Tolerance) -> f64 {
         Circle::parameter_in_bounds(self, t, tol)
+    }
+    /// The angle of `point` about the centre, already its foot's.
+    #[inline]
+    fn foot_parameter(&self, point: Point, tol: Tolerance) -> f64 {
+        self.parameter_of(point, tol)
     }
     #[inline]
     fn shape(&self) -> ConicShape {
@@ -460,7 +484,7 @@ fn conic_conic_hits<A: Conic, B: Conic>(
     let hit = |t: f64, p: Point, multiplicity: u32| CurveCurveHit {
         first_parameter: conic.parameter_in_bounds(t, tol),
         point: p,
-        second_parameter: other.parameter_in_bounds(other.project_point(p, tol).parameter, tol),
+        second_parameter: other.parameter_in_bounds(other.foot_parameter(p, tol), tol),
         multiplicity,
     };
     // Coplanar when either conic lies in the other's plane: solving in
