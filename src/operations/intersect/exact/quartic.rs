@@ -2627,6 +2627,43 @@ impl OtherCone {
             w_along_axis,
         )
     }
+
+    /// One Newton step on `A s² + 2βs + γ` at `along`, kept on the same
+    /// side of the quadratic's vertex and accepted only when it moves the
+    /// point closer to the cone: the root can leave the second cone by
+    /// more than the confusion at moderate distances, while near a good
+    /// root the residual is cancellation noise and the step is not.
+    #[inline]
+    fn polish_along(
+        &self,
+        base: Point,
+        direction: Vector,
+        leading: f64,
+        half_linear: f64,
+        constant: f64,
+        along: f64,
+    ) -> f64 {
+        let slope = leading.mul_add(along, half_linear);
+        if slope == 0.0 || !slope.is_finite() {
+            return along;
+        }
+        let linear = half_linear + half_linear;
+        let value = leading.mul_add(along * along, linear.mul_add(along, constant));
+        let candidate = along - value / (2.0 * slope);
+        if !candidate.is_finite() {
+            return along;
+        }
+        let candidate_slope = leading.mul_add(candidate, half_linear);
+        if candidate_slope * slope <= 0.0 {
+            return along;
+        }
+        let distance = |at| self.cone.offset(base + direction * at).0.abs();
+        if distance(candidate) < distance(along) {
+            candidate
+        } else {
+            along
+        }
+    }
 }
 
 impl Other for OtherCone {
@@ -2634,15 +2671,18 @@ impl Other for OtherCone {
     /// their sign: the same root, `root² − β² = −A γ`, without the
     /// cancellation. Near a generator parallel to one of the cone's, `A`
     /// nearly vanishes and the root that stays finite is the second form.
+    /// A safeguarded Newton step then reduces the second cone's residual.
     #[inline]
     fn along(&self, base: Point, direction: Vector, root: f64) -> f64 {
         let (leading, half_linear, _, w_along_axis) = self.coefficients(base, direction);
-        if root * half_linear <= 0.0 {
-            return (root - half_linear) / leading;
-        }
         let w = base - self.cone.apex;
         let constant = w_along_axis * w_along_axis - self.cos_squared * w.square_magnitude();
-        -constant / (root + half_linear)
+        let along = if root * half_linear <= 0.0 {
+            (root - half_linear) / leading
+        } else {
+            -constant / (root + half_linear)
+        };
+        self.polish_along(base, direction, leading, half_linear, constant, along)
     }
 
     #[inline]

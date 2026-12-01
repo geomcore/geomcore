@@ -817,6 +817,74 @@ fn test_sphere_sphere_intersection_degenerate() {
 }
 
 #[test]
+fn test_a_near_inner_tangency_stays_within_tolerance_of_both_spheres() {
+    // #527: the radical-plane point is far from a small inner sphere when
+    // the radii differ greatly; the midpoint of the nearest points is not.
+    for (tol, (c1, r1), (c2, r2)) in [
+        (
+            Tolerance::DEFAULT,
+            (
+                [-16.894027245566747, -27.70028061109866, -22.959012418269097],
+                0.7461565440171989,
+            ),
+            (
+                [
+                    -16.996226972023685,
+                    -28.207484294368847,
+                    -22.270855436445586,
+                ],
+                1.6071214406911232,
+            ),
+        ),
+        (
+            Tolerance::new(1e-4, 1e-12, 1e-9).unwrap(),
+            (
+                [-28623.783249631797, -3575.7026042331645, 33495.48741333022],
+                880.2015112707628,
+            ),
+            (
+                [-29066.169058488435, -3738.8423974345224, 32996.40760441842],
+                1566.7876881185875,
+            ),
+        ),
+        (
+            Tolerance::new(1e-9, 1e-12, 1e-9).unwrap(),
+            (
+                [
+                    0.21790725523165067,
+                    0.29880305936861035,
+                    -0.15650304676781815,
+                ],
+                0.015986389756029527,
+            ),
+            (
+                [
+                    0.21815591381047708,
+                    0.2986985445138454,
+                    -0.15648878015591586,
+                ],
+                0.016256497634239805,
+            ),
+        ),
+    ] {
+        let point = |p: [f64; 3]| Point::new(p[0], p[1], p[2]);
+        let first = Sphere::new(point(c1), r1).unwrap();
+        let second = Sphere::new(point(c2), r2).unwrap();
+        let SphereSphereIntersection::TangentPoint(contact) = first.intersect_exact(&second, tol)
+        else {
+            panic!("expected a tangent point");
+        };
+        for sphere in [&first, &second] {
+            let distance = (contact.distance(sphere.center()) - sphere.radius()).abs();
+            assert!(
+                distance <= tol.confusion,
+                "contact {contact:?} is {distance} from a sphere"
+            );
+        }
+    }
+}
+
+#[test]
 fn test_sphere_cylinder_intersection() {
     let tol = Tolerance::DEFAULT;
     let sphere = Sphere::new(Point::ORIGIN, 3.0).unwrap();

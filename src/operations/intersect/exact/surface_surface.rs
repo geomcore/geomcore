@@ -1826,8 +1826,9 @@ impl IntersectExact<Sphere> for Sphere {
     /// below `|r1 - r2| - tol.confusion` the spheres miss
     /// ([`SphereSphereIntersection::Empty`]), within `tol.confusion` of
     /// either they graze in a single
-    /// [`SphereSphereIntersection::TangentPoint`], unless they cross in a
-    /// circle wider than `tol.confusion`, and between they meet
+    /// [`SphereSphereIntersection::TangentPoint`], at the midpoint of the
+    /// nearest points on the centre line, unless they cross in a circle
+    /// wider than `tol.confusion`, and between they meet
     /// in a [`Circle`] whose axis points from this center to the other,
     /// in the radical plane, which cuts the center line at distance
     /// `a = (r1^2 - r2^2 + d^2) / (2d)` from this center.
@@ -1872,7 +1873,7 @@ impl IntersectExact<Sphere> for Sphere {
             // within confusion of the point (see `reads_as_touching`).
             let size = outside + d;
             let (bend1, bend2) = (1.0 / r1, 1.0 / r2);
-            let touching = (d >= outside - tol.confusion
+            let touches_outside = d >= outside - tol.confusion
                 && reads_as_touching_across(
                     (self, other),
                     bend1 + bend2,
@@ -1880,18 +1881,28 @@ impl IntersectExact<Sphere> for Sphere {
                     outside - d,
                     size,
                     tol,
-                ))
-                || (d <= inside + tol.confusion
-                    && reads_as_touching_across(
-                        (self, other),
-                        bend1 - bend2,
-                        center,
-                        d - inside,
-                        size,
-                        tol,
-                    ));
-            if touching {
-                SphereSphereIntersection::TangentPoint(center)
+                );
+            let touches_inside = !touches_outside
+                && d <= inside + tol.confusion
+                && reads_as_touching_across(
+                    (self, other),
+                    bend1 - bend2,
+                    center,
+                    d - inside,
+                    size,
+                    tol,
+                );
+            if touches_outside || touches_inside {
+                // At a near tangency the radical-plane point can be far
+                // from a small inner sphere. The midpoint of the nearest
+                // points on the centre line is half their gap from each.
+                let (first, second) = if touches_outside {
+                    (c1 + dir * r1, c2 - dir * r2)
+                } else {
+                    let side = (r1 - r2).signum();
+                    (c1 + dir * (side * r1), c2 + dir * (side * r2))
+                };
+                SphereSphereIntersection::TangentPoint(first + (second - first) * 0.5)
             } else {
                 // `d` is strictly between the two tangencies, so
                 // `r1^2 - a^2` is positive, and dir is unit.
