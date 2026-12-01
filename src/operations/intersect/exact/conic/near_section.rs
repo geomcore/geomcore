@@ -68,6 +68,7 @@ const RUN_SAMPLES: usize = 64;
 /// With a `range`, the contacts are those of the arc over it, each at its
 /// parameter in the range; without one, at its parameter in `[0, 2π)`. A
 /// range of a whole turn or more is the whole conic.
+#[inline]
 pub(super) fn closed_conic_near<C: Conic, Q: Quadric>(
     conic: &C,
     quadric: &Q,
@@ -77,15 +78,7 @@ pub(super) fn closed_conic_near<C: Conic, Q: Quadric>(
     if !matches!(conic.shape(), ConicShape::Ellipse { .. }) {
         return None;
     }
-    let band = tol.confusion;
-    let equation = quadric.equation();
-    let at = |t: f64| equation.signed_distance(conic.point_at(t));
-    if !conic
-        .shape()
-        .samples()
-        .iter()
-        .all(|&t| at(t).abs() <= NEAR * band)
-    {
+    if !quadric.reads_within(conic, NEAR * tol.confusion) {
         return None;
     }
     Some(read_stretches(conic, quadric, range, tol))

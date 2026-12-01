@@ -1,8 +1,16 @@
 //! Two cones in general position, read along the first cone's generators.
 
 use super::*;
-use crate::{ConeConeIntersection, Curve, QuarticBranch};
+use crate::{ConeConeIntersection, Curve, Frame, QuarticBranch};
 use std::f64::consts::FRAC_PI_6;
+
+/// The frame of the issue's cones, from their origin and two axes.
+fn frame(o: [f64; 3], x: [f64; 3], y: [f64; 3]) -> Frame {
+    let point = |p: [f64; 3]| Point::new(p[0], p[1], p[2]);
+    let vector = |v: [f64; 3]| Vector::new(v[0], v[1], v[2]);
+    let (x, y) = (vector(x), vector(y));
+    Frame::from_axes(point(o), x, y, x.cross(y)).unwrap()
+}
 
 /// The cone of half-angle 30° with its apex at the origin along `Z`.
 fn upright() -> Cone {
@@ -28,6 +36,96 @@ fn cones_quartic(first: &Cone, second: &Cone) -> QuarticCurve {
     assert_exact(&other_way, second, first, 1e-11);
     assert_eq!(other_way.component_count(), curve.component_count());
     curve
+}
+
+#[test]
+fn test_near_tangent_cone_branches_stay_within_tolerance_of_both_cones() {
+    // #527: the closed-form roots along the first cone lost the second by
+    // more than the confusion at moderate walk parameters.
+    let cases = [
+        (
+            Tolerance::new(1e-4, 1e-12, 1e-9).unwrap(),
+            (
+                [-28411.878593064757, -44770.203210545355, -1468.67543024117],
+                [0.13230553468593875, 0.6299739992759025, -0.7652633571051165],
+                [
+                    -0.9767101149545058,
+                    -0.04870998316264948,
+                    -0.20896097455230894,
+                ],
+                1.1266878557777913,
+                854.7091101590987,
+            ),
+            (
+                [-26878.20432418624, -45367.22902900014, -1422.3891798774434],
+                [-0.6643445965107688, 0.7302872024312468, 0.15914414551621806],
+                [0.7030510355964037, 0.6828459503466695, -0.19859670048109665],
+                0.7162454349401557,
+                690.6018266921882,
+            ),
+            (
+                [-28411.878593064757, -44770.203210545355, -1468.67543024117],
+                8000.0,
+            ),
+        ),
+        (
+            Tolerance::new(1e-9, 1e-12, 1e-9).unwrap(),
+            (
+                [0.43160449911575344, 0.4716563160051165, -0.4426398060248029],
+                [
+                    0.047054864150902986,
+                    -0.30428682533215606,
+                    0.9514175569585723,
+                ],
+                [
+                    -0.4676587348495534,
+                    -0.8483485629121098,
+                    -0.24819352031000616,
+                ],
+                1.1783921981173677,
+                0.0044177394569044435,
+            ),
+            (
+                [0.4330550900846982, 0.47803158071575697, -0.4742175867580762],
+                [
+                    0.8872752638424027,
+                    -0.37746293004043535,
+                    0.26507422096213745,
+                ],
+                [0.4612350893817044, 0.7288362593026553, -0.5060236155050118],
+                0.2959625610431103,
+                0.00495523459148475,
+            ),
+            (
+                [0.43160449911575344, 0.4716563160051165, -0.4426398060248029],
+                0.08,
+            ),
+        ),
+    ];
+    for (tol, first, second, (centre, reach)) in cases {
+        let first = Cone::from_frame(frame(first.0, first.1, first.2), first.3, first.4).unwrap();
+        let second =
+            Cone::from_frame(frame(second.0, second.1, second.2), second.3, second.4).unwrap();
+        let centre = Point::new(centre[0], centre[1], centre[2]);
+        let result = first.intersect(&second, tol);
+        assert_eq!(result.curves().len(), 2);
+        for piece in result.curves() {
+            for k in 0..=1000 {
+                let walk = -3.0 + 6.0 * f64::from(k) / 1000.0;
+                let point = piece.curve.point_at(walk);
+                if point.distance(centre) > reach {
+                    continue;
+                }
+                for cone in [&first, &second] {
+                    let distance = cone.project_point(point, tol).distance;
+                    assert!(
+                        distance <= tol.confusion,
+                        "walk = {walk}: {point:?} is {distance} from a cone"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]
