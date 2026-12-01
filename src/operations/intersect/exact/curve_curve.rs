@@ -643,6 +643,7 @@ impl IntersectExact<Circle2D> for Circle2D {
     ///     _ => panic!("expected two points"),
     /// }
     /// ```
+    #[inline]
     fn intersect_exact(&self, other: &Circle2D, tol: Tolerance) -> CircleCircle2DIntersection {
         let (c1, c2) = (self.center(), other.center());
         let (r1, r2) = (self.radius(), other.radius());

@@ -51,6 +51,40 @@ pub(crate) enum ConicShape {
 }
 
 impl ConicShape {
+    /// One Newton step on the squared distance from `(x, y)`, a point in
+    /// the conic's own plane coordinates, at the parameter `t`. A point's
+    /// offset from the plane is orthogonal to every derivative, so it does
+    /// not enter.
+    #[inline]
+    fn foot_step(self, t: f64, x: f64, y: f64) -> f64 {
+        let (point, first, second) = match self {
+            ConicShape::Ellipse { a, b } => {
+                let (sin, cos) = t.sin_cos();
+                let point = (a * cos, b * sin);
+                (point, (-a * sin, b * cos), (-point.0, -point.1))
+            }
+            ConicShape::Parabola { focal } => (
+                (t * t / (4.0 * focal), t),
+                (t / (2.0 * focal), 1.0),
+                (1.0 / (2.0 * focal), 0.0),
+            ),
+            ConicShape::Hyperbola { a, b } => {
+                let (sinh, cosh) = (t.sinh(), t.cosh());
+                let point = (a * cosh, b * sinh);
+                (point, (a * sinh, b * cosh), point)
+            }
+        };
+        let offset = (point.0 - x, point.1 - y);
+        let slope = offset.0.mul_add(first.0, offset.1 * first.1);
+        let curvature = first.0.mul_add(first.0, first.1 * first.1)
+            + offset.0.mul_add(second.0, offset.1 * second.1);
+        if curvature > 0.0 {
+            t - slope / curvature
+        } else {
+            t
+        }
+    }
+
     /// Five distinct parameters, enough to decide whether the whole conic
     /// lies on a quadric (see [`conic_lies_on`]).
     fn samples(self) -> [f64; 5] {
@@ -111,15 +145,13 @@ pub(crate) trait Conic: PointExtrema {
     /// [`project_point`](PointExtrema::project_point).
     #[inline]
     fn foot_parameter(&self, point: Point, tol: Tolerance) -> f64 {
-        let t = self.parameter_of(point, tol);
-        let offset = self.point_at(t) - point;
-        let first = self.derivative(t, 1);
-        let curvature = first.dot(first) + offset.dot(self.derivative(t, 2));
-        if curvature > 0.0 {
-            t - offset.dot(first) / curvature
-        } else {
-            t
-        }
+        let frame = self.frame();
+        let w = point - frame.origin();
+        self.shape().foot_step(
+            self.parameter_of(point, tol),
+            w.dot(frame.x_direction()),
+            w.dot(frame.y_direction()),
+        )
     }
 }
 
