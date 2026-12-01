@@ -37,6 +37,66 @@ fn check_substitution<S: Quadric>(quadric: &S, implicit: &dyn Fn(Point) -> f64) 
 }
 
 #[test]
+fn test_a_circle_near_a_plane_keeps_its_crossings_at_every_scale() {
+    // #525: a parameter-space band grew with the model, merging two
+    // crossings at scale 1000 while the same shapes crossed at scale 1.
+    let tol = Tolerance::new(1e-4, 1e-12, 1e-9).unwrap();
+    let scale = 1000.0;
+    let tilt = 0.3f64;
+    let height = scale * tilt.sin() - 50.0 * tol.confusion;
+    let circle = Circle::from_frame(
+        Frame::from_axes(
+            Point::new(0.0, 0.0, height),
+            Vector::X,
+            Vector::new(0.0, tilt.cos(), tilt.sin()),
+            Vector::new(0.0, -tilt.sin(), tilt.cos()),
+        )
+        .unwrap(),
+        scale,
+    )
+    .unwrap();
+    let plane = Plane::new(Point::ORIGIN, Vector::Z).unwrap();
+    let crate::CircleSurfaceIntersection::Hits(hits) = circle.intersect_exact(&plane, tol) else {
+        panic!("expected two crossings");
+    };
+    assert_eq!(hits.len(), 2);
+    assert!(hits.iter().all(|hit| hit.multiplicity == 1));
+    assert!((hits[0].parameter - 4.706572).abs() < 1e-4);
+    assert!((hits[1].parameter - 4.718206).abs() < 1e-4);
+}
+
+#[test]
+fn test_a_circle_near_a_sphere_keeps_its_crossings_at_every_scale() {
+    // #525: the sphere's equation is in squared length; its band must
+    // account for one distance changing it by about twice the reach.
+    let tol = Tolerance::new(1e-4, 1e-12, 1e-9).unwrap();
+    let scale = 1000.0;
+    let depth = 500.0 * tol.confusion;
+    let d = ((scale + depth).powi(2) - (0.3 * scale).powi(2)).sqrt() - 0.5 * scale;
+    let circle = Circle::from_frame(
+        Frame::from_axes(
+            Point::new(d, 0.0, 0.3 * scale),
+            Vector::X,
+            Vector::Y,
+            Vector::Z,
+        )
+        .unwrap(),
+        0.5 * scale,
+    )
+    .unwrap();
+    let sphere = Sphere::new(Point::ORIGIN, scale).unwrap();
+    let crate::CircleSurfaceIntersection::Hits(hits) = circle.intersect_exact(&sphere, tol) else {
+        panic!("expected two crossings");
+    };
+    assert_eq!(hits.len(), 2);
+    assert!((hits[0].parameter - 0.02098962).abs() < 1e-8, "{hits:?}");
+    assert!(
+        (hits[1].parameter - (std::f64::consts::TAU - 0.02098962)).abs() < 1e-8,
+        "{hits:?}"
+    );
+}
+
+#[test]
 fn test_substitutions_match_the_implicit_equations() {
     let plane = Plane::new(Point::new(0.1, 0.2, -0.3), Vector::new(0.3, -0.2, 1.0)).unwrap();
     let (po, n) = (plane.frame().origin(), plane.axis().direction());

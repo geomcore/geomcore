@@ -177,8 +177,8 @@ pub(crate) trait Quadric:
 
     /// For a circle or ellipse of semi-axes `a`, `b` centered at `origin`
     /// whose section leaves a first-order trigonometric equation, the
-    /// scale of that equation's terms for [`solve_trig_linear`]; `None`
-    /// when the double-angle terms remain.
+    /// number of equation units per unit of distance for
+    /// [`solve_trig_linear`]; `None` when the double-angle terms remain.
     fn linear_trig_scale(&self, _origin: Point, _a: f64, _b: f64) -> Option<f64> {
         None
     }
@@ -197,26 +197,32 @@ impl Quadric for Plane {
     const LINEAR: bool = true;
 
     #[inline]
-    fn linear_trig_scale(&self, origin: Point, a: f64, b: f64) -> Option<f64> {
-        Some((origin - self.frame().origin()).magnitude() + a + b)
+    fn linear_trig_scale(&self, _origin: Point, _a: f64, _b: f64) -> Option<f64> {
+        Some(1.0)
     }
 
-    /// Any conic lies on a plane through its origin whose normal turns
-    /// onto its own while moving the conic by at most the confusion
-    /// tolerance.
+    /// Any conic lies on a plane when both its centre offset and the
+    /// farthest point its tilt can move are together within confusion.
     // Left to `#[inline]`, whether it is inlined into
     // `intersect_conic_quadric` turns on changes elsewhere in the crate,
     // 4–7% of the plane's conic intersections.
     #[inline(always)]
     fn holds<C: Conic>(&self, conic: &C, tol: Tolerance) -> bool {
         let frame = conic.frame();
-        let angular = tol.angular_for_extent(conic.shape().extent());
-        frame
+        let extent = conic.shape().extent();
+        let reach = if extent.is_finite() {
+            extent
+        } else {
+            tol.confusion / tol.angular
+        };
+        let offset = (frame.origin() - self.frame().origin())
+            .dot(self.normal_direction())
+            .abs();
+        let tilt = frame
             .z_direction()
             .cross(self.normal_direction())
-            .magnitude()
-            <= angular
-            && self.contains(frame.origin(), tol)
+            .magnitude();
+        offset + tilt * reach <= tol.confusion
     }
 }
 
@@ -226,8 +232,10 @@ impl Quadric for Sphere {
     #[inline]
     fn linear_trig_scale(&self, origin: Point, a: f64, b: f64) -> Option<f64> {
         if a == b {
-            let scale = (origin - self.center()).magnitude() + a + self.radius();
-            Some(scale * scale)
+            // `d(|p-c|²-r²) = 2(p-c)·dp`: one unit of distance moves the
+            // equation by about twice the farthest radius.
+            let reach = (origin - self.center()).magnitude() + a + self.radius();
+            Some(2.0 * reach)
         } else {
             None
         }
@@ -339,9 +347,7 @@ pub(crate) fn intersect_conic_quadric_in<C: Conic, S: Quadric>(
     range: Option<(f64, f64)>,
     tol: Tolerance,
 ) -> ConicSurfaceIntersection {
-    if !S::LINEAR
-        && let Some(near) = near_section::closed_conic_near(conic, quadric, range, tol)
-    {
+    if let Some(near) = near_section::closed_conic_near(conic, quadric, range, tol) {
         return near;
     }
     if quadric.holds(conic, tol) {

@@ -80,12 +80,10 @@ pub(super) fn closed_conic_near<C: Conic, Q: Quadric>(
     let band = tol.confusion;
     let equation = quadric.equation();
     let at = |t: f64| equation.signed_distance(conic.point_at(t));
-    if !conic
-        .shape()
-        .samples()
-        .iter()
-        .all(|&t| at(t).abs() <= NEAR * band)
-    {
+    // A narrow near-tangency on a large conic fits between five samples,
+    // so the gate samples the whole turn.
+    const SAMPLES: usize = 32;
+    if !(0..SAMPLES).all(|k| at(TAU * k as f64 / SAMPLES as f64).abs() <= NEAR * band) {
         return None;
     }
     Some(read_stretches(conic, quadric, range, tol))
