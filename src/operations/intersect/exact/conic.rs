@@ -52,14 +52,22 @@ pub(crate) enum ConicShape {
 
 impl ConicShape {
     /// One Newton step on the squared distance from `(x, y)`, a point in
-    /// the conic's own plane coordinates, at the parameter `t`. A point's
-    /// offset from the plane is orthogonal to every derivative, so it does
-    /// not enter.
+    /// the conic's own plane coordinates, from `t`, its parameter as
+    /// `parameter_of` inverts it. A point's offset from the plane is
+    /// orthogonal to every derivative, so it does not enter. That
+    /// inversion gives the step its trigonometric values without a sine:
+    /// `t = atan2(y / b, x / a)` on an ellipse, `sinh t = y / b` on a
+    /// hyperbola.
     #[inline]
     fn foot_step(self, t: f64, x: f64, y: f64) -> f64 {
         let (point, first, second) = match self {
             ConicShape::Ellipse { a, b } => {
-                let (sin, cos) = t.sin_cos();
+                let (u, v) = (x / a, y / b);
+                let length = (u * u + v * v).sqrt();
+                if length == 0.0 {
+                    return t;
+                }
+                let (cos, sin) = (u / length, v / length);
                 let point = (a * cos, b * sin);
                 (point, (-a * sin, b * cos), (-point.0, -point.1))
             }
@@ -69,15 +77,16 @@ impl ConicShape {
                 (1.0 / (2.0 * focal), 0.0),
             ),
             ConicShape::Hyperbola { a, b } => {
-                let (sinh, cosh) = (t.sinh(), t.cosh());
+                let sinh = y / b;
+                let cosh = (1.0 + sinh * sinh).sqrt();
                 let point = (a * cosh, b * sinh);
                 (point, (a * sinh, b * cosh), point)
             }
         };
         let offset = (point.0 - x, point.1 - y);
-        let slope = offset.0.mul_add(first.0, offset.1 * first.1);
-        let curvature = first.0.mul_add(first.0, first.1 * first.1)
-            + offset.0.mul_add(second.0, offset.1 * second.1);
+        let slope = offset.0 * first.0 + offset.1 * first.1;
+        let curvature =
+            first.0 * first.0 + first.1 * first.1 + offset.0 * second.0 + offset.1 * second.1;
         if curvature > 0.0 {
             t - slope / curvature
         } else {
