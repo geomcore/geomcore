@@ -827,6 +827,19 @@ impl IntersectExact<Cylinder> for Plane {
     }
 }
 
+/// How far a cone's placement reaches from its apex: the axial distance to
+/// its frame origin plus its reference radius. A cone with no reference
+/// circle is unbounded and reaches across the tolerance's model.
+fn cone_reference_reach(cone: &Cone, tol: Tolerance) -> f64 {
+    let axial = cone.frame().origin().distance(cone.apex());
+    let reach = axial + cone.reference_radius().abs();
+    if reach > tol.confusion {
+        reach
+    } else {
+        tol.confusion / tol.angular
+    }
+}
+
 impl IntersectExact<Cone> for Plane {
     type Output = PlaneConeIntersection;
 
@@ -873,21 +886,24 @@ impl IntersectExact<Cone> for Plane {
         let s = n.dot(a);
         let sin_gamma = n.cross(a).magnitude();
         // The angle between the normal and the axis (up to orientation),
-        // and the one at which the plane is parallel to a generator. The
-        // sections are told apart on their difference, which is linear in
-        // the tilt of the plane.
+        // and the one at which the plane is parallel to a generator. A
+        // turn is measured by the distance it moves the cone over its
+        // reference reach, not by the angle alone.
+        let reach = cone_reference_reach(cone, tol);
+        let angular = tol.angular_for_extent(reach);
         let gamma = sin_gamma.atan2(s.abs());
         let gamma_p = std::f64::consts::FRAC_PI_2 - phi;
         if sigma.abs() <= tol.confusion {
             // Through the apex: generators satisfy
             // cos(theta) = -cos(phi)*s / (sin(phi)*sin_gamma).
-            if gamma < gamma_p - tol.angular {
+            let separation = reach * (phi.cos() - sin_gamma).max(0.0);
+            if gamma < gamma_p - angular && sigma.abs() + separation > tol.confusion {
                 return PlaneConeIntersection::ApexPoint(apex);
             }
             let e1 = (n - a * s) * (1.0 / sin_gamma);
             let e2 = a.cross(e1);
             let expect = "generator direction is unit by construction";
-            if gamma <= gamma_p + tol.angular {
+            if gamma <= gamma_p + angular {
                 // The generator in the plane, at theta = 0 or PI.
                 let g = a * phi.cos() - e1 * (phi.sin() * s.signum());
                 PlaneConeIntersection::TangentLine(Line::new(apex, g).expect(expect))
@@ -902,7 +918,7 @@ impl IntersectExact<Cone> for Plane {
                 )
             }
         } else {
-            if sin_gamma <= tol.angular {
+            if sin_gamma <= angular {
                 // Perpendicular: circle at axial distance alpha0 (s = +-1).
                 let alpha0 = sigma / s;
                 let center = apex + a * alpha0;
@@ -917,7 +933,7 @@ impl IntersectExact<Cone> for Plane {
                 let a2 = s * s - tan_phi * tan_phi * sin_gamma * sin_gamma;
                 let b2 = -2.0 * sigma * s * sin_gamma / phi.cos().powi(2);
                 let c0 = sigma * sigma * (sin_gamma * sin_gamma - tan_phi * tan_phi * s * s);
-                if gamma < gamma_p - tol.angular {
+                if gamma < gamma_p - angular {
                     // Ellipse: center at lambda_c, semi-axes from K > 0.
                     let lambda_c = -b2 / (2.0 * a2);
                     let k = (b2 * b2 / (4.0 * a2) - c0).max(0.0);
@@ -932,7 +948,7 @@ impl IntersectExact<Cone> for Plane {
                     let ellipse = Ellipse::new(center, n, x, major, minor)
                         .expect("ellipse frame valid by construction");
                     PlaneConeIntersection::Ellipse(ellipse)
-                } else if (gamma - gamma_p).abs() <= tol.angular {
+                } else if (gamma - gamma_p).abs() <= angular {
                     // Parabola: vertex at lambda_v, opening along -sign(B2)*M.
                     // B2 cannot vanish here (sigma, s, sin_gamma all nonzero).
                     let lambda_v = -c0 / b2;
