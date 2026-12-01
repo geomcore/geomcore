@@ -241,17 +241,20 @@ impl Quadric for Plane {
     }
 
     /// Along an ellipse the distance to a plane is `E + C cos t + D sin t`,
-    /// farthest at `|E| + hypot(C, D)`: no sample can miss a dip.
+    /// farthest at `|E| + hypot(C, D)`: no sample can miss a dip. Compared
+    /// squared, without the root.
     #[inline]
     fn reads_within<C: Conic>(&self, conic: &C, distance: f64) -> bool {
         let ConicShape::Ellipse { a, b } = conic.shape() else {
             return false;
         };
         let (frame, normal) = (conic.frame(), self.normal_direction());
-        let offset = (frame.origin() - self.frame().origin()).dot(normal);
-        let swing =
-            (a * frame.x_direction().dot(normal)).hypot(b * frame.y_direction().dot(normal));
-        offset.abs() + swing <= distance
+        let room = distance - (frame.origin() - self.frame().origin()).dot(normal).abs();
+        let (c, d) = (
+            a * frame.x_direction().dot(normal),
+            b * frame.y_direction().dot(normal),
+        );
+        room >= 0.0 && c.mul_add(c, d * d) <= room * room
     }
 }
 
