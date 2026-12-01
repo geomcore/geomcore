@@ -904,7 +904,7 @@ impl IntersectExact<Cone> for Plane {
             // the angle alone says nothing of how far it strays. A plane
             // across the axis has no nearest generator.
             if gamma < gamma_p - tol.angular {
-                let off = phi.cos().mul_add(s.abs(), -phi.sin() * sin_gamma);
+                let off = phi.cos() * s.abs() - phi.sin() * sin_gamma;
                 if sin_gamma <= tol.angular
                     || sigma.abs() + cone_reference_reach(cone, tol) * off > tol.confusion
                 {
