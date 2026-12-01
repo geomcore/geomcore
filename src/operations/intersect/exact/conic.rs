@@ -51,6 +51,49 @@ pub(crate) enum ConicShape {
 }
 
 impl ConicShape {
+    /// One Newton step on the squared distance from `(x, y)`, a point in
+    /// the conic's own plane coordinates, from `t`, its parameter as
+    /// `parameter_of` inverts it. A point's offset from the plane is
+    /// orthogonal to every derivative, so it does not enter. That
+    /// inversion gives the step its trigonometric values without a sine:
+    /// `t = atan2(y / b, x / a)` on an ellipse, `sinh t = y / b` on a
+    /// hyperbola.
+    #[inline]
+    fn foot_step(self, t: f64, x: f64, y: f64) -> f64 {
+        let (point, first, second) = match self {
+            ConicShape::Ellipse { a, b } => {
+                let (u, v) = (x / a, y / b);
+                let length = (u * u + v * v).sqrt();
+                if length == 0.0 {
+                    return t;
+                }
+                let (cos, sin) = (u / length, v / length);
+                let point = (a * cos, b * sin);
+                (point, (-a * sin, b * cos), (-point.0, -point.1))
+            }
+            ConicShape::Parabola { focal } => (
+                (t * t / (4.0 * focal), t),
+                (t / (2.0 * focal), 1.0),
+                (1.0 / (2.0 * focal), 0.0),
+            ),
+            ConicShape::Hyperbola { a, b } => {
+                let sinh = y / b;
+                let cosh = (1.0 + sinh * sinh).sqrt();
+                let point = (a * cosh, b * sinh);
+                (point, (a * sinh, b * cosh), point)
+            }
+        };
+        let offset = (point.0 - x, point.1 - y);
+        let slope = offset.0 * first.0 + offset.1 * first.1;
+        let curvature =
+            first.0 * first.0 + first.1 * first.1 + offset.0 * second.0 + offset.1 * second.1;
+        if curvature > 0.0 {
+            t - slope / curvature
+        } else {
+            t
+        }
+    }
+
     /// Five distinct parameters, enough to decide whether the whole conic
     /// lies on a quadric (see [`conic_lies_on`]).
     fn samples(self) -> [f64; 5] {
@@ -102,6 +145,23 @@ pub(crate) trait Conic: PointExtrema {
     fn parameter_in_bounds(&self, t: f64, _tol: Tolerance) -> f64 {
         t
     }
+
+    /// The parameter of the foot of `point`, a point within a few
+    /// tolerances of the conic. `parameter_of` inverts the conic's
+    /// equation, which is exact on the curve only: off it, the parameter
+    /// can map several tolerances from `point`. One Newton step on the
+    /// squared distance takes it to the foot, at a fraction of the cost of
+    /// [`project_point`](PointExtrema::project_point).
+    #[inline]
+    fn foot_parameter(&self, point: Point, tol: Tolerance) -> f64 {
+        let frame = self.frame();
+        let w = point - frame.origin();
+        self.shape().foot_step(
+            self.parameter_of(point, tol),
+            w.dot(frame.x_direction()),
+            w.dot(frame.y_direction()),
+        )
+    }
 }
 
 impl Conic for Circle {
@@ -112,6 +172,11 @@ impl Conic for Circle {
     #[inline]
     fn parameter_in_bounds(&self, t: f64, tol: Tolerance) -> f64 {
         Circle::parameter_in_bounds(self, t, tol)
+    }
+    /// The angle of `point` about the centre, already its foot's.
+    #[inline]
+    fn foot_parameter(&self, point: Point, tol: Tolerance) -> f64 {
+        self.parameter_of(point, tol)
     }
     #[inline]
     fn shape(&self) -> ConicShape {
@@ -503,7 +568,7 @@ fn conic_conic_hits<A: Conic, B: Conic>(
     let hit = |t: f64, p: Point, multiplicity: u32| CurveCurveHit {
         first_parameter: conic.parameter_in_bounds(t, tol),
         point: p,
-        second_parameter: other.parameter_in_bounds(other.parameter_of(p, tol), tol),
+        second_parameter: other.parameter_in_bounds(other.foot_parameter(p, tol), tol),
         multiplicity,
     };
     // Coplanar when either conic lies in the other's plane: solving in

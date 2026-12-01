@@ -1,5 +1,39 @@
 use super::*;
-use crate::Vector;
+use crate::{Line, LineConicIntersection, Vector};
+
+fn frame(o: [f64; 3], x: [f64; 3], y: [f64; 3]) -> Frame {
+    let point = |p: [f64; 3]| Point::new(p[0], p[1], p[2]);
+    let vector = |v: [f64; 3]| Vector::new(v[0], v[1], v[2]);
+    let x = vector(x).normalized().unwrap();
+    let z = x.cross(vector(y)).normalized().unwrap();
+    Frame::from_axes(point(o), x, z.cross(x), z).unwrap()
+}
+
+#[test]
+fn test_a_near_tangent_line_reports_the_parabola_parameter_of_its_foot() {
+    // #524: the hit point is on the line but off the parabola, so its
+    // parameter must come from the foot, not the point's y coordinate.
+    let tol = Tolerance::DEFAULT;
+    let line = Line::new(
+        Point::new(12.577205867542197, -42.02944231735761, -14.070547865626146),
+        Vector::new(0.2254672598254861, -0.6319093337883247, 0.7415221565253343),
+    )
+    .unwrap();
+    let parabola = Parabola::from_frame(
+        frame(
+            [12.475583168189328, -41.60028851788324, -14.878079823732532],
+            [0.3418475400514303, -0.7766046566731724, 0.5291743253355458],
+            [-0.36803350630991793, 0.4074855850574223, 0.8357672141234291],
+        ),
+        0.06727577384961342,
+    )
+    .unwrap();
+    let LineConicIntersection::Tangent(hit) = line.intersect_exact(&parabola, tol) else {
+        panic!("expected the tangency");
+    };
+    let foot = parabola.point_at(hit.conic_parameter);
+    assert!(foot.distance(hit.point) <= tol.confusion);
+}
 
 /// For every conic shape and parameter, the substituted equation
 /// equals the quadric's `implicit` equation, written in world

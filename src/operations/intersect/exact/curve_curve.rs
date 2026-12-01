@@ -1,6 +1,7 @@
 //! Exact intersections of two elementary curves, in space and in the
 //! plane: one result type per pair, solved in closed form.
 
+use super::conic::Conic;
 use crate::geometry::curves::ParametricCurve;
 use crate::geometry::curves::ParametricCurve2D;
 use crate::geometry::curves::PointExtrema;
@@ -340,7 +341,7 @@ impl IntersectExact<Ellipse> for Line {
             self,
             &conic,
             |p| ellipse.contains(p, tol),
-            |p| ellipse.parameter_in_bounds(ellipse.parameter_of(p, tol), tol),
+            |p| ellipse.parameter_in_bounds(ellipse.foot_parameter(p, tol), tol),
             tol,
         )
     }
@@ -385,7 +386,7 @@ impl IntersectExact<Parabola> for Line {
             self,
             &conic,
             |p| parabola.contains(p, tol),
-            |p| parabola.parameter_of(p, tol),
+            |p| parabola.foot_parameter(p, tol),
             tol,
         )
     }
@@ -430,7 +431,7 @@ impl IntersectExact<Hyperbola> for Line {
             self,
             &conic,
             |p| hyperbola.contains(p, tol),
-            |p| hyperbola.parameter_of(p, tol),
+            |p| hyperbola.foot_parameter(p, tol),
             tol,
         )
     }
@@ -642,6 +643,7 @@ impl IntersectExact<Circle2D> for Circle2D {
     ///     _ => panic!("expected two points"),
     /// }
     /// ```
+    #[inline]
     fn intersect_exact(&self, other: &Circle2D, tol: Tolerance) -> CircleCircle2DIntersection {
         let (c1, c2) = (self.center(), other.center());
         let (r1, r2) = (self.radius(), other.radius());
@@ -659,11 +661,21 @@ impl IntersectExact<Circle2D> for Circle2D {
             return CircleCircle2DIntersection::Empty;
         }
         let n = w * (1.0 / d);
-        let a = (r1 * r1 - r2 * r2 + d * d) / (2.0 * d);
-        let base = c1 + n * a;
-        if (d - out).abs() <= tol.confusion || (d - inn).abs() <= tol.confusion {
-            CircleCircle2DIntersection::Tangent(base)
+        let touches_outside = (d - out).abs() <= tol.confusion;
+        if touches_outside || (d - inn).abs() <= tol.confusion {
+            // The radical line's foot can be far from a small inner circle
+            // at a near tangency. The midpoint of the circles' nearest
+            // points on the centre line, `c1 ± n r1` and `c2 ± n r2`, is
+            // half their gap from each.
+            let reach = if touches_outside {
+                r1 - r2
+            } else {
+                (r1 + r2).copysign(r1 - r2)
+            };
+            CircleCircle2DIntersection::Tangent(c1 + (w + n * reach) * 0.5)
         } else {
+            let a = (r1 * r1 - r2 * r2 + d * d) / (2.0 * d);
+            let base = c1 + n * a;
             let h = (r1 * r1 - a * a).max(0.0).sqrt();
             let perp = n.perpendicular();
             CircleCircle2DIntersection::Points(base + perp * h, base - perp * h)
