@@ -9,6 +9,68 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-01
+
+Answers in the tolerance band. Two elementary curves or surfaces that
+come within a few tolerances of each other give contact points within
+the tolerance of both, and a hit's parameter on the second curve maps
+back to the hit. A circle or an ellipse near a plane or a sphere gets
+the same answer at every model size. A plane through a cone's apex,
+tangent along a ruling, returns the ruling rather than the apex alone.
+
+### Fixed
+
+- Two circles within the tolerance of tangency, in the plane or in one
+  plane in space, touch at a point within the tolerance of both (part of
+  #524). The point was the radical line's foot, which lies about
+  `g (1 + r / d)` from the inner circle at an inner tangency with gap
+  `g` and centres `d` apart: on two near-coincident circles of radius
+  0.014 it was 3.4e6 tolerances from both. It is now the midpoint of the
+  circles' nearest points on the centre line, half their gap from each.
+- A hit of a line or a conic on an ellipse, a parabola or a hyperbola
+  reports the second curve's parameter at the hit point's foot on it
+  (part of #524). The parameter came from inverting the curve's
+  equation, exact on the curve only: for a hit point within the
+  tolerance of the curve but off it, the curve's point at that parameter
+  was up to 5.1 tolerances from the hit. One Newton step on the squared
+  distance now takes it to the foot.
+- A circle or an ellipse near a plane keeps its crossings at every
+  scale (part of #525). The band that decides a tangency was the
+  tolerance times a length, while the plane's equation is a distance: at
+  scale 1000, two crossings tens to hundreds of tolerances apart in depth
+  merged into one tangent point. The band is now the tolerance. Against a
+  sphere, whose equation is in squared length, it is `2r` times the
+  tolerance, the rate of `|p − c|² − r²` at the surface.
+- A circle or an ellipse lies on a plane only when its farthest point is
+  within the tolerance of it (part of #525). The tilt and the centre's
+  offset were each allowed a tolerance, so the rim strayed up to 1.67
+  tolerances from the plane while the whole turn was reported as an
+  overlap. A circle or an ellipse within a few tolerances of a plane is
+  now read by its stretches within the tolerance, as near the other
+  quadrics: an arc lying within the tolerance of a plane gives a contact
+  rather than nothing, and two crossings with the curve leaving the
+  tolerance between them give two hits rather than one.
+- A plane through a cone's apex that misses the rest of the cone by less
+  than the tolerance returns the tangent ruling, not the apex alone
+  (part of #526). The plane was read as meeting the apex only when its
+  angle to the nearest ruling exceeded `tol.angular`, an angle with no
+  length: a ruling within the tolerance over thousands of units was
+  missed. The plane is now tangent when that ruling, at its distance
+  `cos(φ + γ)` per unit length, stays within the tolerance out to the
+  cone's reference circle. A cone placed at its apex with no reference
+  circle is still measured across the model.
+- Two spheres within the tolerance of tangency touch at a point within
+  the tolerance of both (#527). As for two circles, the radical plane's
+  point lay up to 32 tolerances from both spheres at an inner near
+  tangency; it is now the midpoint of their nearest points.
+- The branches of two near-tangent cones stay within the tolerance of
+  both (#527). Each point is the root of a quadratic along a generator
+  of the first cone, read from a closed form of its discriminant, which
+  left it up to 2.1 tolerances from the second cone at moderate
+  distances. One Newton step on the quadratic, evaluated at the point,
+  now brings it onto the second cone. The routed cone pairs cost about
+  3% more instructions.
+
 ## [0.53.0] - 2026-11-30
 
 Patches cut and boxed in closed form. A plane across a sphere, a
@@ -4441,7 +4503,8 @@ Behaviour, in Rust and Python alike:
 - Golden-fixture validation of all numeric results at 1e-7 tolerance, and
   criterion throughput benchmarks (`docs/benchmarks.md`).
 
-[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.53.0...HEAD
+[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.54.0...HEAD
+[0.54.0]: https://github.com/geomcore/geomcore/compare/v0.53.0...v0.54.0
 [0.53.0]: https://github.com/geomcore/geomcore/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/geomcore/geomcore/compare/v0.51.0...v0.52.0
 [0.51.0]: https://github.com/geomcore/geomcore/compare/v0.50.0...v0.51.0
