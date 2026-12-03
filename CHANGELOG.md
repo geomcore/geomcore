@@ -25,8 +25,9 @@ the Python distribution are versioned in lockstep.
   a pole (#536). The angle came from `asin` of the height alone, which
   moves it by the square root of the height's rounding there: a height
   3e-15 short moved the torus's `v` by 4e-8 and its radius by 1.5e-7,
-  past the confusion. It now comes from the height and the radius
-  together, by `atan2`.
+  past the confusion. Near the top it now comes from the part across
+  instead, `π/2` less its `asin`, which is well conditioned there and
+  costs half an `atan2`.
 
 ## [0.54.0] - 2026-12-01
 

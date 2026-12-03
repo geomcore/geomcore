@@ -35,7 +35,7 @@
 //!   [`curve_3d_to_uv_within`](crate::curve_3d_to_uv_within) handles them.
 
 use crate::Direction;
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 use std::fmt;
 
 use crate::geometry::curves::{
@@ -261,7 +261,13 @@ fn circle_on_surface(
             finish_line(surface, uv_curve, |t| circle.point_at(t), tol, check)
         }
         ElementarySurface::Torus(torus) => {
-            let uv_curve = circle_on_torus(circle, torus.frame(), torus.major_radius(), tol)?;
+            let uv_curve = circle_on_torus(
+                circle,
+                torus.frame(),
+                torus.major_radius(),
+                torus.minor_radius(),
+                tol,
+            )?;
             finish_line(surface, uv_curve, |t| circle.point_at(t), tol, check)
         }
     }
@@ -772,13 +778,11 @@ fn sphere_parallel(circle: &Circle, frame: crate::Frame) -> Result<Line2D, Curve
     let z = frame.z_direction();
     let cf = circle.frame();
     let u = frame_angle(frame, cf.x_direction());
-    // Recover the sphere radius from an actual on-surface point (the circle's
-    // own radius is the parallel's radius, not the sphere's).
-    // The latitude from the parallel's height and radius together: asin of
-    // the height alone loses half the digits next to a pole, where a height
-    // a few ulps off the radius moves `v` by the square root of that.
+    // The latitude of the parallel's point at its height and radius (the
+    // circle's own radius is the parallel's radius, not the sphere's).
     let height = (circle.center() - frame.origin()).dot(z);
-    let v = height.atan2(circle.radius());
+    let across = circle.radius();
+    let v = angle_from_height(height, across, (height * height + across * across).sqrt());
     let du = if circle.normal().dot(angular_axis(frame)) >= 0.0 {
         1.0
     } else {
@@ -798,6 +802,26 @@ fn sphere_parameters(frame: crate::Frame, dir: Vector) -> Point2D {
     Point2D::new(u, v)
 }
 
+/// The angle of the point `(across, height)` on a circle of `radius`
+/// about the origin, in `[-π, π]`, as `height.atan2(across)` but at half
+/// its cost: `asin` of the smaller of the two over the radius, which is
+/// well conditioned. Near `±π/2`, `asin` of the height would move the
+/// angle by the square root of the height's rounding, so the angle there
+/// is `π/2` less `asin` of the part across.
+fn angle_from_height(height: f64, across: f64, radius: f64) -> f64 {
+    let sine = height / radius;
+    if sine.abs() > FRAC_1_SQRT_2 {
+        let cosine = (across / radius).clamp(-1.0, 1.0);
+        return (FRAC_PI_2 - cosine.asin()).copysign(height);
+    }
+    let angle = sine.asin();
+    if across >= 0.0 {
+        angle
+    } else {
+        PI.copysign(height) - angle
+    }
+}
+
 // ---- torus ----
 
 /// 2D image of a circle on a torus: succeeds for a toroidal circle (normal
@@ -808,6 +832,7 @@ fn circle_on_torus(
     circle: &Circle,
     frame: crate::Frame,
     maj: f64,
+    min: f64,
     tol: Tolerance,
 ) -> Result<Line2D, Curve3DToUvError> {
     let z = frame.z_direction();
@@ -818,7 +843,7 @@ fn circle_on_torus(
         || z.is_parallel(normal, tol.angular_for_extent(circle.radius()));
 
     if is_toroidal {
-        torus_toroidal(circle, frame, maj)
+        torus_toroidal(circle, frame, maj, min)
     } else {
         torus_poloidal(circle, frame)
     }
@@ -832,6 +857,7 @@ fn torus_toroidal(
     circle: &Circle,
     frame: crate::Frame,
     maj: f64,
+    min: f64,
 ) -> Result<Line2D, Curve3DToUvError> {
     let z = frame.z_direction();
     let cf = circle.frame();
@@ -839,11 +865,9 @@ fn torus_toroidal(
     let mut p2 = torus_eval_u(frame, cf.y_direction());
 
     // The point of the tube's circle at height `h` and radius `ρ` from the
-    // axis sits at `(ρ - major, h) = minor (cos v, sin v)`: atan2 of both
-    // keeps `v` exact at the tube's top and bottom, where asin of the
-    // height alone moves it by the square root of the height's rounding.
+    // axis sits at `(ρ - major, h) = minor (cos v, sin v)`.
     let oc = circle.center() - frame.origin();
-    let v = wrap_to_turn(oc.dot(z).atan2(circle.radius() - maj));
+    let v = wrap_to_turn(angle_from_height(oc.dot(z), circle.radius() - maj, min));
     p1.y = v;
     p2.y = v;
 
