@@ -9,6 +9,26 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+### Fixed
+
+- `trimmed_curve_3d_to_uv` judges a piece of a curve over its own range
+  (#536). A generator line of a cylinder, a cone or an extrusion tilted
+  1e-10 rad was refused at any tolerance, because the angle was held to
+  the angular tolerance of an unbounded line; a piece of it that stays
+  within the confusion of the surface over its range now maps to its
+  line along `v`, the tilt allowed being `confusion / reach` over the
+  range. The image is also checked over the range rather than at fixed
+  parameters near 0, so a line trimmed far from its origin that leaves
+  the surface there is refused instead of mapped.
+- `curve_3d_to_uv` maps a torus's top or bottom parallel whose centre is
+  a few ulps below the top of the tube, and a sphere's parallel next to
+  a pole (#536). The angle came from `asin` of the height alone, which
+  moves it by the square root of the height's rounding there: a height
+  3e-15 short moved the torus's `v` by 4e-8 and its radius by 1.5e-7,
+  past the confusion. Near the top it now comes from the part across
+  instead, `π/2` less its `asin`, which is well conditioned there and
+  costs half an `atan2`.
+
 ## [0.54.0] - 2026-12-01
 
 Answers in the tolerance band. Two elementary curves or surfaces that

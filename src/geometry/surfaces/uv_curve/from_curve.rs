@@ -35,7 +35,7 @@
 //!   [`curve_3d_to_uv_within`](crate::curve_3d_to_uv_within) handles them.
 
 use crate::Direction;
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 use std::fmt;
 
 use crate::geometry::curves::{
@@ -98,6 +98,60 @@ pub(crate) fn curve_3d_to_uv(
     tol: Tolerance,
 ) -> Result<Curve2D, Curve3DToUvError> {
     checked_curve_3d_to_uv(surface, curve, tol, OnSurfaceCheck::Sampled)
+}
+
+/// The exact UV curve of `curve` over `range` of its parameter, the
+/// basis of [`ParametricSurface::trimmed_curve_3d_to_uv`]: the closed form
+/// of the whole curve, checked on the surface over `range` rather than at
+/// fixed parameters. A line it refuses is tried again with the angle the
+/// confusion allows over its reach in `range`: a generator tilted by `a`
+/// strays `a |t|` from the surface, so a tilt no whole line passes may
+/// still keep an edge within the tolerance. A meridian arc of a sphere
+/// maps by [`meridian_arc_to_uv`].
+pub(crate) fn curve_3d_to_uv_over(
+    surface: &(impl ParametricSurface + ?Sized),
+    curve: &Curve,
+    range: (f64, f64),
+    tol: Tolerance,
+) -> Result<Curve2D, Curve3DToUvError> {
+    let params = range_samples(range);
+    let on_surface = |image: &Curve2D, tol: Tolerance| {
+        verify_on_surface_at(
+            surface,
+            image,
+            |t| curve.point_at(t),
+            &params,
+            tol,
+            OnSurfaceCheck::Sampled,
+        )
+    };
+    let whole = match surface.curve_3d_to_uv(curve, tol) {
+        Err(Curve3DToUvError::ThroughPole) => {
+            return meridian_arc_to_uv(surface, curve, range, tol, OnSurfaceCheck::Sampled);
+        }
+        Ok(image) => match on_surface(&image, tol) {
+            Ok(()) => return Ok(image),
+            Err(error) => Err(error),
+        },
+        Err(error) => Err(error),
+    };
+    let Curve::Line(_) = curve else { return whole };
+    let reach = range.0.abs().max(range.1.abs());
+    let over_reach = Tolerance {
+        angular: tol.angular_for_extent(reach),
+        ..tol
+    };
+    // The check above is the one that counts here: over the range, at `tol`.
+    match checked_curve_3d_to_uv(surface, curve, over_reach, OnSurfaceCheck::Skipped) {
+        Ok(image) => on_surface(&image, tol).map(|()| image),
+        Err(_) => whole,
+    }
+}
+
+/// Parameters a closed form over `range` is checked at: its ends and three
+/// points inside, off any symmetry of the range.
+fn range_samples((start, end): (f64, f64)) -> [f64; 5] {
+    [0.0, 0.31, 0.5, 0.77, 1.0].map(|f| start + (end - start) * f)
 }
 
 /// Whether a closed form checks that the curve lies on the surface.
@@ -724,11 +778,11 @@ fn sphere_parallel(circle: &Circle, frame: crate::Frame) -> Result<Line2D, Curve
     let z = frame.z_direction();
     let cf = circle.frame();
     let u = frame_angle(frame, cf.x_direction());
-    // Recover the sphere radius from an actual on-surface point (the circle's
-    // own radius is the parallel's radius, not the sphere's).
-    let r = circle.point_at(0.0).distance(frame.origin());
+    // The latitude of the parallel's point at its height and radius (the
+    // circle's own radius is the parallel's radius, not the sphere's).
     let height = (circle.center() - frame.origin()).dot(z);
-    let v = (height / r).clamp(-1.0, 1.0).asin();
+    let across = circle.radius();
+    let v = angle_from_height(height, across, (height * height + across * across).sqrt());
     let du = if circle.normal().dot(angular_axis(frame)) >= 0.0 {
         1.0
     } else {
@@ -746,6 +800,26 @@ fn sphere_parameters(frame: crate::Frame, dir: Vector) -> Point2D {
     let u = angle_or_zero(y, x);
     let v = z.clamp(-1.0, 1.0).asin();
     Point2D::new(u, v)
+}
+
+/// The angle of the point `(across, height)` on a circle of `radius`
+/// about the origin, in `[-π, π]`, as `height.atan2(across)` but at half
+/// its cost: `asin` of the smaller of the two over the radius, which is
+/// well conditioned. Near `±π/2`, `asin` of the height would move the
+/// angle by the square root of the height's rounding, so the angle there
+/// is `π/2` less `asin` of the part across.
+fn angle_from_height(height: f64, across: f64, radius: f64) -> f64 {
+    let sine = height / radius;
+    if sine.abs() > FRAC_1_SQRT_2 {
+        let cosine = (across / radius).clamp(-1.0, 1.0);
+        return (FRAC_PI_2 - cosine.asin()).copysign(height);
+    }
+    let angle = sine.asin();
+    if across >= 0.0 {
+        angle
+    } else {
+        PI.copysign(height) - angle
+    }
 }
 
 // ---- torus ----
@@ -776,9 +850,9 @@ fn circle_on_torus(
 }
 
 /// Toroidal image (the circle runs around the ring at fixed poloidal angle
-/// `v`): a horizontal line in `(u, v)`. The `v` latitude is `asin` of the
-/// center's axial offset over the minor radius, on the near or far tube half
-/// depending on whether the circle radius is below the major radius.
+/// `v`): a horizontal line in `(u, v)`. The `v` angle is that of the
+/// circle's point in the tube's cross-section, from its radius past the
+/// major radius and its height above the equator.
 fn torus_toroidal(
     circle: &Circle,
     frame: crate::Frame,
@@ -790,14 +864,10 @@ fn torus_toroidal(
     let mut p1 = torus_eval_u(frame, cf.x_direction());
     let mut p2 = torus_eval_u(frame, cf.y_direction());
 
+    // The point of the tube's circle at height `h` and radius `ρ` from the
+    // axis sits at `(ρ - major, h) = minor (cos v, sin v)`.
     let oc = circle.center() - frame.origin();
-    let axial_fraction = oc.dot(z) / min;
-    let mut v = axial_fraction.clamp(-1.0, 1.0).asin();
-    if circle.radius() < maj {
-        v = PI - v;
-    } else if v < 0.0 {
-        v += TAU;
-    }
+    let v = wrap_to_turn(angle_from_height(oc.dot(z), circle.radius() - maj, min));
     p1.y = v;
     p2.y = v;
 
