@@ -676,3 +676,155 @@ fn test_meridian_of_a_revolution_is_a_u_iso_line() {
         assert_traces(&surface, &uv_curve, &meridian, &[0.0, 1.0, 3.0, 6.0]);
     }
 }
+
+// ---- trimmed curves judged over their own range, parallels by atan2 (#536) ----
+
+/// `direction` turned by `angle` towards a fixed side direction.
+fn tilted(direction: Vector, angle: f64) -> Vector {
+    let unit = direction.normalized().unwrap();
+    let side = unit.cross(Vector::new(0.3, 0.7, 0.1)).normalized().unwrap();
+    unit * angle.cos() + side * angle.sin()
+}
+
+/// The UV curve of `line` trimmed to `range` on `surface`.
+fn trimmed_line_to_uv(
+    surface: &impl ParametricSurface,
+    line: Line,
+    (start, end): (f64, f64),
+) -> Result<crate::TrimmedCurve2D, Curve3DToUvError> {
+    let piece = TrimmedCurve::new(line.into(), start, end).unwrap();
+    surface.trimmed_curve_3d_to_uv(&piece, Tolerance::DEFAULT)
+}
+
+/// `surface(uv(t))` is within `within` of `line(t)` across `range`.
+fn assert_piece_traces(
+    surface: &impl ParametricSurface,
+    uv: &crate::TrimmedCurve2D,
+    line: Line,
+    (start, end): (f64, f64),
+    within: f64,
+) {
+    for k in 0..=16 {
+        let t = start + (end - start) * f64::from(k) / 16.0;
+        let at = uv.point_at(t);
+        let gap = surface.point_at(at.x, at.y).distance(line.point_at(t));
+        assert!(gap <= within, "t {t}: {gap:e}");
+    }
+}
+
+#[test]
+fn test_a_trimmed_generator_tilted_within_the_tolerance_over_its_length_maps() {
+    // Tilted 1e-10 rad, a generator 17.6 long strays 8.8e-10 from the
+    // surface: inside the 1e-7 confusion over the edge, though not over
+    // the model's reach the unbounded line spans.
+    let cylinder = Cylinder::new(Point::ORIGIN, Vector::Z, 0.7).unwrap();
+    let cone = crate::Cone::new(Point::ORIGIN, Vector::Z, PI / 4.0, 0.0).unwrap();
+    let slant = Vector::new(1.0, 0.0, 1.0);
+    let range = (-8.8, 8.8);
+    for angle in [1e-10, 5e-9] {
+        let generator = Line::new(Point::new(0.7, 0.0, 0.0), tilted(Vector::Z, angle)).unwrap();
+        let uv = trimmed_line_to_uv(&cylinder, generator, range).unwrap();
+        assert_piece_traces(&cylinder, &uv, generator, range, 1e-7);
+        let on_cone = Line::new(Point::new(0.25, 0.0, 0.25), tilted(slant, angle)).unwrap();
+        let uv = trimmed_line_to_uv(&cone, on_cone, (-0.35, 0.35)).unwrap();
+        assert_piece_traces(&cone, &uv, on_cone, (-0.35, 0.35), 1e-7);
+    }
+    // Over the whole line the same tilt is refused, as before.
+    let generator = Line::new(Point::new(0.7, 0.0, 0.0), tilted(Vector::Z, 1e-10)).unwrap();
+    assert_eq!(
+        cylinder.curve_3d_to_uv(&generator.into(), Tolerance::DEFAULT),
+        Err(Curve3DToUvError::NotAnalytic)
+    );
+    // A tilt that strays past the tolerance over the edge stays refused.
+    let generator = Line::new(Point::new(0.7, 0.0, 0.0), tilted(Vector::Z, 1e-6)).unwrap();
+    assert!(trimmed_line_to_uv(&cylinder, generator, range).is_err());
+}
+
+#[test]
+fn test_a_trimmed_generator_of_an_extrusion_tilted_within_the_tolerance_maps() {
+    let profile = Circle::new(Point::ORIGIN, Vector::Z, 1.5).unwrap();
+    let extrusion = crate::ExtrusionSurface::new(profile.into(), Vector::Z).unwrap();
+    let generator = Line::new(Point::new(1.5, 0.0, 0.0), tilted(Vector::Z, 2e-9)).unwrap();
+    let range = (0.0, 12.0);
+    let uv = trimmed_line_to_uv(&extrusion, generator, range).unwrap();
+    assert_piece_traces(&extrusion, &uv, generator, range, 1e-7);
+}
+
+#[test]
+fn test_a_trimmed_line_is_judged_on_the_plane_over_its_own_range() {
+    let plane = Plane::new(Point::ORIGIN, Vector::Z).unwrap();
+    let range = (1000.0, 1001.0);
+    // Crossing the plane in the middle of its range at 1e-9 rad: within
+    // 5e-10 of it over the range, though 1e-6 off at its origin.
+    let crossing = Line::new(
+        Point::new(0.0, 0.0, -1000.5e-9),
+        Vector::new(1.0, 0.0, 1e-9),
+    )
+    .unwrap();
+    let uv = trimmed_line_to_uv(&plane, crossing, range).unwrap();
+    assert_piece_traces(&plane, &uv, crossing, range, 1e-7);
+    // On the plane at its origin and 1e-8 rad off it: 1e-5 away over the
+    // range, though within the tolerance at the parameters near 0.
+    let leaving = Line::new(Point::ORIGIN, Vector::new(1.0, 0.0, 1e-8)).unwrap();
+    assert!(
+        plane
+            .curve_3d_to_uv(&leaving.into(), Tolerance::DEFAULT)
+            .is_ok()
+    );
+    assert_eq!(
+        trimmed_line_to_uv(&plane, leaving, range),
+        Err(Curve3DToUvError::CurveNotOnSurface)
+    );
+}
+
+#[test]
+fn test_a_torus_top_parallel_a_few_ulps_below_the_tube_top_maps() {
+    // asin(h / r) moves v by sqrt(2 δ / r) for a height δ short of the top:
+    // 3e-15 short moved v by 4e-8 and the parallel's radius by 1.5e-7.
+    for (major, minor) in [(5.0, 2.0), (2.654252931117211, 4.0)] {
+        let torus =
+            crate::Torus::new(Point::new(92.2, -40.2, -9.2), Vector::Z, major, minor).unwrap();
+        for below in [0.0, 1e-15, 3e-15, 1e-13] {
+            for side in [1.0, -1.0] {
+                let center = Point::new(92.2, -40.2, -9.2 + side * (minor - below));
+                let parallel = Circle::new(center, Vector::Z, major).unwrap();
+                let uv_curve = torus
+                    .curve_3d_to_uv(&parallel.into(), Tolerance::DEFAULT)
+                    .unwrap_or_else(|e| panic!("({major}, {minor}) {below:e} {side}: {e}"));
+                let Curve2D::Line(line) = &uv_curve else {
+                    panic!("expected a line, got {uv_curve:?}");
+                };
+                let v = line.origin().y;
+                let expected = if side > 0.0 { PI / 2.0 } else { 3.0 * PI / 2.0 };
+                assert!((v - expected).abs() < 1e-6, "{below:e} {side}: v {v}");
+            }
+        }
+    }
+}
+
+#[test]
+fn test_a_sphere_parallel_next_to_a_pole_maps() {
+    // A parallel 1e-8 rad from the north pole of a sphere of radius 100:
+    // its height rounds to the radius, so asin(h / R) put it on the pole,
+    // 1e-6 from the circle.
+    let sphere = Sphere::new(Point::ORIGIN, 100.0).unwrap();
+    for latitude in [PI / 2.0 - 1e-8, -(PI / 2.0 - 1e-8), PI / 2.0 - 1e-4, 0.3] {
+        let parallel = Circle::new(
+            Point::new(0.0, 0.0, 100.0 * f64::sin(latitude)),
+            Vector::Z,
+            100.0 * f64::cos(latitude),
+        )
+        .unwrap();
+        let uv_curve = sphere
+            .curve_3d_to_uv(&parallel.into(), Tolerance::DEFAULT)
+            .unwrap_or_else(|e| panic!("latitude {latitude}: {e}"));
+        let Curve2D::Line(line) = &uv_curve else {
+            panic!("expected a line, got {uv_curve:?}");
+        };
+        assert!(
+            (line.origin().y - latitude).abs() < 1e-12,
+            "latitude {latitude}: v {}",
+            line.origin().y
+        );
+    }
+}

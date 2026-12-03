@@ -6,7 +6,7 @@
 use crate::geometry::curves::{Curve, Curve2D, TrimmedCurve, TrimmedCurve2D};
 
 use crate::Continuity;
-use crate::geometry::surfaces::uv_curve::from_curve::{OnSurfaceCheck, meridian_arc_to_uv};
+use crate::geometry::surfaces::uv_curve::from_curve::curve_3d_to_uv_over;
 use crate::geometry::surfaces::{
     BSplineSurface, Curve3DToUvError, ElementarySurface, ExtrusionSurface, RevolutionSurface,
     TrimmedSurface, TrimmedSurfaceConstructionError, UvCurveTo3DError,
@@ -767,9 +767,17 @@ pub trait ParametricSurface {
     /// same range, since that image keeps the curve's parameter. An edge of
     /// a face is a piece of its curve, and this is its curve on the face.
     ///
+    /// The piece, not its basis, has to lie on the surface within `tol`: the
+    /// image is checked over the range. A line is judged by how far it
+    /// strays over its range, so a generator tilted by a fraction of the
+    /// angular tolerance across the model, `confusion / reach` with `reach`
+    /// the larger of `|start|` and `|end|`, still maps to a line along `v`.
+    ///
     /// # Errors
     ///
-    /// Those of [`curve_3d_to_uv`](Self::curve_3d_to_uv) for the basis.
+    /// Those of [`curve_3d_to_uv`](Self::curve_3d_to_uv) for the basis, and
+    /// [`Curve3DToUvError::CurveNotOnSurface`] when the basis's image leaves
+    /// the surface within the range.
     ///
     /// # Examples
     ///
@@ -794,13 +802,7 @@ pub trait ParametricSurface {
         tol: Tolerance,
     ) -> Result<TrimmedCurve2D, Curve3DToUvError> {
         let range = (curve.start_parameter(), curve.end_parameter());
-        let basis = match self.curve_3d_to_uv(curve.basis(), tol) {
-            // A meridian arc between the poles maps to its half's line.
-            Err(Curve3DToUvError::ThroughPole) => {
-                meridian_arc_to_uv(self, curve.basis(), range, tol, OnSurfaceCheck::Sampled)?
-            }
-            other => other?,
-        };
+        let basis = curve_3d_to_uv_over(self, curve.basis(), range, tol)?;
         Ok(TrimmedCurve2D::from_parts(
             basis,
             curve.start_parameter(),

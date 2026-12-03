@@ -3892,7 +3892,9 @@ class _ParametricSurfaceMethods:
         or v; and on an extrusion or revolution, a generator line, a parallel
         circle, or the profile translated or turned in its own parameter, as a
         line along u or v. A `TrimmedCurve` maps to the `TrimmedCurve2D` of its
-        basis's image over the same range. A sphere's meridian runs through
+        basis's image over the same range, checked on the surface over that
+        range: a line a little off a generator maps when the piece stays
+        within `tol` of the surface. A sphere's meridian runs through
         both poles, where its u jumps, so only a `TrimmedCurve` of it from
         pole to pole at most maps, to a line along v. Raises
         `Curve3DToUvError` for any other pair, or when the curve does not
