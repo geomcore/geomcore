@@ -10,7 +10,9 @@
 //! plane maps to the same kind of curve in the plane's `(u, v)` (an
 //! ellipse, parabola or hyperbola to its 2D counterpart, a B-spline or
 //! Bézier curve to the spline of its poles' plane coordinates). On the
-//! swept surfaces, an iso-curve maps to an iso-line (`swept.rs`). Every
+//! swept surfaces, an iso-curve maps to an iso-line (`swept.rs`), and on
+//! B-spline and Bézier surfaces too, its parameter affine in the free one
+//! (`freeform.rs`). Every
 //! other pair reports [`Curve3DToUvError::NotAnalytic`]. The per-pair math and
 //! failure conditions are the classic elementary-surface projections; see
 //! [`ParametricSurface::curve_3d_to_uv`] for the user-facing contract.
@@ -26,8 +28,9 @@
 //! - A B-spline or Bézier curve on a cylinder, cone, sphere or torus: the UV
 //!   curve of a rational curve is not rational in `(u, v)` (it involves
 //!   `atan2`).
-//! - Any curve on a B-spline or Bézier surface: it needs a numeric
-//!   inversion; see [`curve_3d_to_uv_within`](crate::curve_3d_to_uv_within).
+//! - Any curve on a B-spline or Bézier surface but those along its
+//!   iso-curves (`freeform.rs`): it needs a numeric inversion; see
+//!   [`curve_3d_to_uv_within`](crate::curve_3d_to_uv_within).
 //! - A curve on an extrusion or revolution surface other than its
 //!   iso-curves (`swept.rs`): a plane cut of an extrusion across its
 //!   direction runs `v` along the profile's height over the plane, and
@@ -135,6 +138,11 @@ pub(crate) fn curve_3d_to_uv_over(
         },
         Err(error) => Err(error),
     };
+    if let Some(freeform) = surface.as_bspline() {
+        // A piece of a longer curve may run along an iso-curve.
+        return whole
+            .or_else(|error| freeform::iso_curve(freeform, curve, range, tol).map_err(|_| error));
+    }
     let Curve::Line(_) = curve else { return whole };
     let reach = range.0.abs().max(range.1.abs());
     let over_reach = Tolerance {
@@ -966,6 +974,7 @@ fn angle_or_zero(y: f64, x: f64) -> f64 {
     }
 }
 
+mod freeform;
 mod swept;
 
 #[cfg(test)]

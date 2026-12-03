@@ -9,6 +9,19 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+### Added
+
+- `curve_3d_to_uv` maps a curve along an iso-curve of a B-spline or
+  Bézier surface (#537): the surface's own `u_iso` and `v_iso`, a piece of
+  one, or a ruling of a surface of degree 1 in one direction. Its
+  parameter must be affine in the free one. At unit speed it maps to a
+  line along `u` or `v`, as a cylinder's generator does, and at any other
+  speed to the straight B-spline of degree 1 over its bounds. The curve is
+  recognized by inverting its ends and middle and checking the iso-line
+  through them against the curve, across the seam of a closed or periodic
+  surface too. It used to be refused, and `curve_3d_to_uv_within` gave a
+  B-spline of degree 5 instead.
+
 ### Fixed
 
 - `trimmed_curve_3d_to_uv` judges a piece of a curve over its own range

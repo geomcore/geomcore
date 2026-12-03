@@ -35,7 +35,10 @@ const SAMPLE_FRACTIONS: [f64; 7] = [0.0, 0.13, 0.31, 0.5, 0.67, 0.86, 1.0];
 const UNBOUNDED_SAMPLES: [f64; 7] = [-4.1, -1.7, -0.6, 0.0, 0.9, 1.7, 4.1];
 
 /// The UV curve of `curve` on `surface` when it is an extrusion or a
-/// revolution; [`Curve3DToUvError::NotAnalytic`] on any other surface.
+/// revolution, or an iso-curve of a B-spline or Bézier surface over the
+/// curve's bounds (`freeform.rs`), checked on samples whatever `check`;
+/// [`Curve3DToUvError::NotAnalytic`] on any other surface. The swept
+/// surfaces are tried first, so that their dispatch stays as short.
 /// Out of line, so the elementary dispatch that calls it stays small
 /// enough to inline into the intersection routing.
 #[inline(never)]
@@ -49,6 +52,8 @@ pub(super) fn curve_on_swept(
         curve_on_extrusion(extrusion, curve, tol, check)
     } else if let Some(revolution) = surface.as_revolution() {
         curve_on_revolution(revolution, curve, tol, check)
+    } else if let Some(freeform) = surface.as_bspline() {
+        super::freeform::iso_curve(freeform, curve, curve.bounds(), tol)
     } else {
         Err(Curve3DToUvError::NotAnalytic)
     }

@@ -1034,7 +1034,10 @@ macro_rules! parametric_surface {
             /// sphere, or a poloidal or toroidal circle of a torus, as a line along u
             /// or v; and on an extrusion or revolution, a generator line, a parallel
             /// circle, or the profile translated or turned in its own parameter, as a
-            /// line along u or v. A `TrimmedCurve` maps to the `TrimmedCurve2D` of its
+            /// line along u or v; and on a B-spline or Bezier surface, a curve along
+            /// an iso-curve, its parameter affine in the free one, as a line along u
+            /// or v, or a straight degree-1 B-spline when it runs at another speed.
+            /// A `TrimmedCurve` maps to the `TrimmedCurve2D` of its
             /// basis's image over the same range, checked on the surface over that
             /// range: a line a little off a generator maps when the piece stays
             /// within `tol` of the surface. A sphere's meridian runs through
