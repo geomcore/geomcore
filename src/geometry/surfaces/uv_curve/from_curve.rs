@@ -180,7 +180,7 @@ pub(crate) fn checked_curve_3d_to_uv(
     check: OnSurfaceCheck,
 ) -> Result<Curve2D, Curve3DToUvError> {
     let Some(surface) = surface.as_elementary() else {
-        return curve_on_non_elementary(surface, curve, tol, check);
+        return swept::curve_on_swept(surface, curve, tol, check);
     };
     match curve {
         Curve::Line(line) => line_on_surface(line, &surface, tol, check),
@@ -192,25 +192,6 @@ pub(crate) fn checked_curve_3d_to_uv(
         Curve::Bezier(bezier) => bezier_on_surface(bezier, &surface, tol, check),
         // No closed form in the parameters of any surface.
         Curve::QuarticBranch(_) => Err(Curve3DToUvError::NotAnalytic),
-    }
-}
-
-/// The UV curve of `curve` on a surface that is not elementary: an
-/// iso-curve of a B-spline or Bézier surface over the curve's bounds
-/// (`freeform.rs`), or of an extrusion or a revolution (`swept.rs`). Out
-/// of line, so the elementary dispatch that calls it stays small enough
-/// to inline into the intersection routing.
-#[inline(never)]
-fn curve_on_non_elementary(
-    surface: &(impl ParametricSurface + ?Sized),
-    curve: &Curve,
-    tol: Tolerance,
-    check: OnSurfaceCheck,
-) -> Result<Curve2D, Curve3DToUvError> {
-    match surface.as_bspline() {
-        // Recognized on samples checked against the curve, whatever `check`.
-        Some(freeform) => freeform::iso_curve(freeform, curve, curve.bounds(), tol),
-        None => swept::curve_on_swept(surface, curve, tol, check),
     }
 }
 
