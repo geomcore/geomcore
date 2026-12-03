@@ -695,10 +695,21 @@ pub trait ParametricSurface {
     /// | the profile translated along the direction | extrusion | a line along `u` |
     /// | parallel circle | revolution | a line along `u` |
     /// | the profile turned about the axis | revolution | a line along `v` |
+    /// | a curve along an iso-curve, its parameter affine in the free one | B-spline or Bézier surface | a line along `u` or `v`, or a straight B-spline of degree 1 |
     ///
     /// A translated or turned profile is recognized in the profile's own
     /// parameter only, as [`ExtrusionSurface`] and [`RevolutionSurface`]
     /// carry and turn it.
+    ///
+    /// On a B-spline or Bézier surface, a curve is recognized over its
+    /// bounds, so an unbounded one is not: its ends and middle are inverted
+    /// on the surface, and the iso-line through them is checked against
+    /// the curve at samples over the bounds. The surface's own `u_iso` and
+    /// `v_iso` run at unit speed and map to a line; a curve at another
+    /// speed, as a ruling of a surface of degree 1 in `v` that is not one
+    /// unit long, maps to the straight B-spline of degree 1 over its
+    /// bounds. An iso-curve across the seam of a periodic surface ends a
+    /// period from where it inverts.
     ///
     /// The plane map is affine, so a spline keeps its degree, knots,
     /// multiplicities, weights and periodicity. On a periodic surface a
@@ -718,7 +729,9 @@ pub trait ParametricSurface {
     /// approximated: a slanted line or circle on a curved surface, a conic
     /// or a spline on any surface but a plane, every curve on an
     /// extrusion or revolution but its iso-curves, every curve on a
-    /// B-spline or Bézier surface, and every curve on a surface type
+    /// B-spline or Bézier surface but those along its iso-curves, as a
+    /// circle on a rational surface whose angle is not affine in the
+    /// surface's parameter, and every curve on a surface type
     /// defined outside the crate, the default.
     /// [`curve_3d_to_uv_within`](crate::curve_3d_to_uv_within) gives
     /// those within a deviation. [`Curve3DToUvError::CurveNotOnSurface`] when the curve does

@@ -828,3 +828,260 @@ fn test_a_sphere_parallel_next_to_a_pole_maps() {
         );
     }
 }
+
+// ---- iso-curves of B-spline and Bézier surfaces (#537) ----
+
+/// A bicubic saddle over [0, 1]².
+fn saddle() -> crate::BSplineSurface {
+    let poles = (0..4)
+        .map(|i| {
+            (0..4)
+                .map(|j| {
+                    let (x, y) = (f64::from(i), f64::from(j));
+                    Point::new(x, y, 0.3 * ((x - 1.5).powi(2) - (y - 1.5).powi(2)))
+                })
+                .collect()
+        })
+        .collect();
+    crate::BSplineSurface::new(
+        3,
+        3,
+        poles,
+        vec![0.0, 1.0],
+        vec![4, 4],
+        vec![0.0, 1.0],
+        vec![4, 4],
+        false,
+        false,
+    )
+    .unwrap()
+}
+
+/// A cubic in u, straight in v, its rulings `length` long.
+fn ruled(length: f64) -> crate::BSplineSurface {
+    let poles = (0..4)
+        .map(|i| {
+            let x = f64::from(i);
+            (0..2)
+                .map(|j| Point::new(x, length * f64::from(j), 0.5 * x * x))
+                .collect()
+        })
+        .collect();
+    crate::BSplineSurface::new(
+        3,
+        1,
+        poles,
+        vec![0.0, 1.0],
+        vec![4, 4],
+        vec![0.0, 1.0],
+        vec![2, 2],
+        false,
+        false,
+    )
+    .unwrap()
+}
+
+/// A tube periodic in u over [0, 6], straight in v over [0, 1].
+fn periodic_tube() -> crate::BSplineSurface {
+    let poles = (0..6)
+        .map(|k| {
+            let angle = f64::from(k) * PI / 3.0;
+            let (sin, cos) = angle.sin_cos();
+            vec![
+                Point::new(2.0 * cos, 2.0 * sin, 0.0),
+                Point::new(2.2 * cos, 2.2 * sin, 3.0),
+            ]
+        })
+        .collect();
+    let knots = (0..7).map(f64::from).collect();
+    crate::BSplineSurface::new(
+        2,
+        1,
+        poles,
+        knots,
+        vec![1; 7],
+        vec![0.0, 1.0],
+        vec![2, 2],
+        true,
+        false,
+    )
+    .unwrap()
+}
+
+/// `surface(uv(t))` is `curve(t)` within 1e-12 at 17 parameters over `range`.
+fn assert_iso_traces(
+    surface: &impl ParametricSurface,
+    uv: &impl ParametricCurve2D,
+    curve: &impl ParametricCurve,
+    (start, end): (f64, f64),
+) {
+    for k in 0..=16 {
+        let t = start + (end - start) * f64::from(k) / 16.0;
+        let at = uv.point_at(t);
+        let gap = surface.point_at(at.x, at.y).distance(curve.point_at(t));
+        assert!(gap <= 1e-12, "t {t}: {gap:e}");
+    }
+}
+
+#[test]
+fn test_the_iso_curves_of_a_bspline_surface_map_to_lines() {
+    let surface = saddle();
+    let u_iso = surface.u_iso(0.3).unwrap();
+    let uv = surface
+        .curve_3d_to_uv(&u_iso.clone().into(), Tolerance::DEFAULT)
+        .unwrap();
+    let Curve2D::Line(line) = uv else {
+        panic!("{uv:?}")
+    };
+    assert!((line.origin().x - 0.3).abs() < 1e-12 && line.direction().x == 0.0);
+    assert_iso_traces(&surface, &line, &u_iso, (0.0, 1.0));
+
+    let v_iso = surface.v_iso(0.7).unwrap();
+    let uv = surface
+        .curve_3d_to_uv(&v_iso.clone().into(), Tolerance::DEFAULT)
+        .unwrap();
+    let Curve2D::Line(line) = uv else {
+        panic!("{uv:?}")
+    };
+    assert!((line.origin().y - 0.7).abs() < 1e-12 && line.direction().y == 0.0);
+    assert_iso_traces(&surface, &line, &v_iso, (0.0, 1.0));
+}
+
+#[test]
+fn test_a_piece_of_an_iso_curve_maps_over_its_range() {
+    let surface = saddle();
+    let u_iso = surface.u_iso(0.3).unwrap();
+    let piece = TrimmedCurve::new(u_iso.clone().into(), 0.2, 0.8).unwrap();
+    let uv = surface
+        .trimmed_curve_3d_to_uv(&piece, Tolerance::DEFAULT)
+        .unwrap();
+    assert!(matches!(uv.basis(), Curve2D::Line(_)), "{uv:?}");
+    assert_iso_traces(&surface, &uv, &u_iso, (0.2, 0.8));
+}
+
+#[test]
+fn test_a_ruling_maps_to_a_line_at_unit_speed_and_to_a_segment_otherwise() {
+    let unit = ruled(1.0);
+    let ruling = Line::new(unit.point_at(0.4, 0.0), Vector::new(0.0, 1.0, 0.0)).unwrap();
+    let uv = trimmed_line_to_uv(&unit, ruling, (0.0, 1.0)).unwrap();
+    assert!(matches!(uv.basis(), Curve2D::Line(_)), "{uv:?}");
+    assert_iso_traces(&unit, &uv, &ruling, (0.0, 1.0));
+
+    // Rulings 2.5 long: v runs at 0.4 per unit of the line's parameter.
+    let long = ruled(2.5);
+    let ruling = Line::new(long.point_at(0.4, 0.0), Vector::new(0.0, 1.0, 0.0)).unwrap();
+    let uv = trimmed_line_to_uv(&long, ruling, (0.5, 2.0)).unwrap();
+    let Curve2D::BSpline(segment) = uv.basis() else {
+        panic!("{uv:?}")
+    };
+    assert_eq!((segment.degree(), segment.poles().len()), (1, 2));
+    assert_iso_traces(&long, &uv, &ruling, (0.5, 2.0));
+}
+
+#[test]
+fn test_the_iso_curves_of_a_bezier_surface_map_to_lines() {
+    let poles = (0..3)
+        .map(|i| {
+            (0..3)
+                .map(|j| Point::new(f64::from(i), f64::from(j), f64::from(i * j)))
+                .collect()
+        })
+        .collect();
+    let surface = crate::BezierSurface::new(2, 2, poles).unwrap();
+    let iso = surface.v_iso(0.25).unwrap();
+    let uv = surface
+        .curve_3d_to_uv(&iso.clone().into(), Tolerance::DEFAULT)
+        .unwrap();
+    assert!(matches!(uv, Curve2D::Line(_)), "{uv:?}");
+    assert_iso_traces(&surface, &uv, &iso, (0.0, 1.0));
+}
+
+#[test]
+fn test_iso_curves_across_the_seam_of_a_periodic_surface_map() {
+    let surface = periodic_tube();
+    // The whole parallel starts and ends on the seam.
+    let loop_ = surface.v_iso(0.5).unwrap();
+    let uv = surface
+        .curve_3d_to_uv(&loop_.clone().into(), Tolerance::DEFAULT)
+        .unwrap();
+    assert!(matches!(uv, Curve2D::Line(_)), "{uv:?}");
+    assert_iso_traces(&surface, &uv, &loop_, (0.0, 6.0));
+
+    // An arc across the seam ends a period past where it inverts.
+    let arc = TrimmedCurve::new(loop_.clone().into(), 5.0, 7.0).unwrap();
+    let uv = surface
+        .trimmed_curve_3d_to_uv(&arc, Tolerance::DEFAULT)
+        .unwrap();
+    assert_iso_traces(&surface, &uv, &arc, (5.0, 7.0));
+
+    // The generator on the seam.
+    let seam = surface.u_iso(0.0).unwrap();
+    let uv = surface
+        .curve_3d_to_uv(&seam.clone().into(), Tolerance::DEFAULT)
+        .unwrap();
+    assert_iso_traces(&surface, &uv, &seam, (0.0, 1.0));
+}
+
+#[test]
+fn test_curves_off_the_iso_curves_of_a_bspline_surface_stay_refused() {
+    let surface = saddle();
+    let tol = Tolerance::DEFAULT;
+    // Lifted off the surface by 1e-5.
+    let lifted = surface
+        .u_iso(0.3)
+        .unwrap()
+        .transformed(crate::Transform::translation(Vector::new(0.0, 0.0, 1e-5)))
+        .unwrap();
+    assert_eq!(
+        surface.curve_3d_to_uv(&lifted.into(), tol),
+        Err(Curve3DToUvError::NotAnalytic)
+    );
+    // On the surface but across the iso-curves: its diagonal, where z is 0.
+    let diagonal = Line::new(Point::ORIGIN, Vector::new(1.0, 1.0, 0.0)).unwrap();
+    let length = 3.0 * std::f64::consts::SQRT_2;
+    assert!(surface.contains(diagonal.point_at(0.3 * length), tol));
+    let piece = TrimmedCurve::new(diagonal.into(), 0.0, length).unwrap();
+    assert_eq!(
+        surface.trimmed_curve_3d_to_uv(&piece, tol),
+        Err(Curve3DToUvError::NotAnalytic)
+    );
+    // An unbounded line never lies on a bounded surface.
+    let ruling = Line::new(ruled(1.0).point_at(0.4, 0.0), Vector::Y).unwrap();
+    assert_eq!(
+        ruled(1.0).curve_3d_to_uv(&ruling.into(), tol),
+        Err(Curve3DToUvError::NotAnalytic)
+    );
+}
+
+#[test]
+fn test_a_circle_on_a_rational_surface_is_not_affine_in_its_parameter() {
+    // A quarter of a cylinder as a rational quadratic: its parallels are
+    // circles, but their angle is not affine in u.
+    let w = std::f64::consts::FRAC_1_SQRT_2;
+    let column = |x: f64, y: f64| vec![Point::new(x, y, 0.0), Point::new(x, y, 1.0)];
+    let surface = crate::BSplineSurface::new_rational(
+        2,
+        1,
+        vec![column(1.0, 0.0), column(1.0, 1.0), column(0.0, 1.0)],
+        vec![vec![1.0, 1.0], vec![w, w], vec![1.0, 1.0]],
+        vec![0.0, 1.0],
+        vec![3, 3],
+        vec![0.0, 1.0],
+        vec![2, 2],
+        false,
+        false,
+    )
+    .unwrap();
+    let quarter = TrimmedCurve::new(
+        Circle::new(Point::new(0.0, 0.0, 0.5), Vector::Z, 1.0)
+            .unwrap()
+            .into(),
+        0.0,
+        PI / 2.0,
+    )
+    .unwrap();
+    assert_eq!(
+        surface.trimmed_curve_3d_to_uv(&quarter, Tolerance::DEFAULT),
+        Err(Curve3DToUvError::NotAnalytic)
+    );
+}
