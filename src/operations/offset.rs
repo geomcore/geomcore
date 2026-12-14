@@ -5,7 +5,7 @@
 //! deviation share (`approximation.rs`).
 //!
 //! The offset of a surface, every point moved along its unit normal, is
-//! in `surfaces.rs` (ADR 0058).
+//! in `surfaces.rs` (ADR 0059).
 
 mod approximation;
 mod surfaces;

@@ -1,5 +1,5 @@
 //! The offset of a surface: every point moved by a signed distance along
-//! the surface's unit normal, at the same parameters (ADR 0016, ADR 0058).
+//! the surface's unit normal, at the same parameters (ADR 0016, ADR 0059).
 //! An elementary surface offsets to an elementary surface of its own
 //! type; every other surface to an [`OffsetSurface`].
 

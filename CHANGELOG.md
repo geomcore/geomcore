@@ -25,7 +25,7 @@ the Python distribution are versioned in lockstep.
   it projects a point through the basis's projection, and gives NaN past a
   fold, where the distance reaches a radius of curvature; and it is
   intersected and mapped to and from UV curves within a deviation through
-  the numeric paths. The offset of an offset adds the distances (ADR 0058).
+  the numeric paths. The offset of an offset adds the distances (ADR 0059).
 - B-spline, Bézier, extrusion and revolution surfaces evaluate
   derivatives of every order (#538), where they stopped at the second:
   `highest_derivative_order` is `u32::MAX` on every surface but the

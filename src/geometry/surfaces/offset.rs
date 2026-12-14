@@ -1,5 +1,5 @@
 //! Offset surfaces: every point of a basis surface moved by a signed
-//! distance along its unit normal, in the basis's parameters (ADR 0058).
+//! distance along its unit normal, in the basis's parameters (ADR 0059).
 //!
 //! An elementary surface offsets to an elementary surface (see
 //! [`Offset`](crate::Offset)); this type holds the offset of every other
