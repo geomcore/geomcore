@@ -610,8 +610,9 @@ fn bench_torus_octics(c: &mut Criterion) {
 
 /// A plane across a half cylinder, a trimmed exact pair: one ellipse,
 /// clipped to half of it, and the same pair untrimmed. Then a line across
-/// the half cylinder, a curve and a trimmed surface, and two faces of the
-/// cylinder sharing an edge.
+/// the half cylinder, a curve and a trimmed surface, two faces of the
+/// cylinder sharing an edge, and a square of a plane against a face of a
+/// cone, tangent along a generator and across it.
 fn bench_trimmed(c: &mut Criterion) {
     let tol = Tolerance::default();
     let mut group = c.benchmark_group("intersect_routed/trimmed");
@@ -651,6 +652,39 @@ fn bench_trimmed(c: &mut Criterion) {
     assert_eq!(result.curves().len(), 1);
     group.bench_function("stacked_cylinder_faces", |b| {
         b.iter(|| black_box(black_box(&low).intersect(&high, tol)))
+    });
+    // A face of a cone and a square of a plane through its apex, tangent
+    // along a generator but for a tilt of 1e-11: judged over the patches'
+    // reach, they meet along the generator. Then the square turned across
+    // the cone, an ellipse arc, the common case.
+    let half_angle = 0.5_f64;
+    let cone = Cone::from_frame(Frame::WORLD, half_angle, 1.0).unwrap();
+    let face = cone
+        .trimmed((0.0, std::f64::consts::TAU), (0.0, 4.0))
+        .unwrap();
+    let square = |plane: Plane, around: Point| {
+        let (u, v) = plane.parameters_of(around, tol);
+        plane
+            .trimmed((u - 4.0, u + 4.0), (v - 4.0, v + 4.0))
+            .unwrap()
+    };
+    let turned = half_angle + 1e-11;
+    let normal = Vector::new(turned.cos(), 0.0, -turned.sin());
+    let tangent = square(Plane::new(cone.apex(), normal).unwrap(), cone.apex());
+    let result = tangent.intersect(&face, tol);
+    assert_eq!(result.method(), IntersectionMethod::Exact);
+    assert_eq!(result.curves().len(), 1);
+    group.bench_function("plane_cone_tangent", |b| {
+        b.iter(|| black_box(black_box(&tangent).intersect(&face, tol)))
+    });
+    let middle = Point::new(0.0, 0.0, 1.5);
+    let normal = Vector::new(0.3_f64.sin(), 0.0, 0.3_f64.cos());
+    let across = square(Plane::new(middle, normal).unwrap(), middle);
+    let result = across.intersect(&face, tol);
+    assert_eq!(result.method(), IntersectionMethod::Exact);
+    assert_eq!(result.curves().len(), 1);
+    group.bench_function("plane_cone_across", |b| {
+        b.iter(|| black_box(black_box(&across).intersect(&face, tol)))
     });
     group.finish();
 }
