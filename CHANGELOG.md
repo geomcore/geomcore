@@ -24,6 +24,39 @@ the Python distribution are versioned in lockstep.
 
 ### Fixed
 
+- `curve_3d_to_uv_within` maps a curve that touches the seam of a
+  B-spline surface closed but not periodic, as a clamped pipe or swept
+  surface whose first and last rows of poles coincide (#533). The inversion
+  lands on either side of the seam there, and the UV curve's spans jumped
+  across the whole domain between samples on opposite sides. Such a
+  direction is now lifted as a periodic one, its span as period: a curve
+  along the seam keeps one side, one ending or starting on it keeps the
+  side of its interior, and a curve once around the closed direction runs
+  from one bound to the other. A curve across the seam leaves the domain by
+  a part of one span, as on a periodic surface.
+- `curve_3d_to_uv_within` reads an end of the curve within reach of a
+  singular point of the parametrization, a sphere's pole, a cone's apex or
+  a collapsed side of a B-spline, as on it (#534): within the confusion
+  distance, or an eighth of the asked deviation. Its free coordinate is
+  the limit from inside the curve moved onto the point, where it was
+  whatever the inversion gave: a boundary curve into a B-spline's pole
+  ended at `(1, 0.5027)` instead of its corner `(1, 0)`, a generator ending
+  3e-8 beside the apex of a B-spline cone was refused as 4.5e-5 off the
+  surface, and a cone's generator starting 3e-12 to 1e-8 from its apex, or
+  a circle starting 1.45e-8 to 1e-6 from a sphere's pole, was refused after
+  0.1 to 0.3 s. Where the limit is read a step inside, the step grows while
+  the curve is still near the point, so a short curve ending at a pole is
+  mapped.
+- `BSplineSurface::project_point` finds the closest point on the far
+  boundary of a rational surface of degree 1 in one direction (#535). A
+  search held to a boundary curve also halved the rectangle across it, and
+  read the curve's corners at the halved rectangle's inner bound: a point
+  of the far boundary of a ruled surface projected a half or a quarter of
+  the ruling away at distance 0, and `curve_3d_to_uv_within` refused that
+  boundary as far from the surface. Near a collapsed row of poles, as at a
+  rational cone's apex, every subpatch around it shares that point as its
+  closest control point; ties are now searched lowest bound first, and a
+  point 1e-3 from the apex no longer stops 5e-5 off the surface (#534).
 - `trimmed_curve_3d_to_uv` judges a piece of a curve over its own range
   (#536). A generator line of a cylinder, a cone or an extrusion tilted
   1e-10 rad was refused at any tolerance, because the angle was held to
