@@ -505,25 +505,38 @@ fn curve_surface_hits(
     range: Option<(f64, f64)>,
     tol: Tolerance,
 ) -> CurveSurfaceIntersection {
-    let hits = hits.into_iter().filter_map(|hit| {
-        let curve_parameter = match range {
-            Some(range) => in_range(
-                hit.parameter,
-                range,
-                curve.period(),
-                |parameter| curve.derivative(parameter, 1).magnitude(),
-                tol,
-            )?,
-            None => hit.parameter,
-        };
-        Some(CurveSurfaceHit {
-            curve_parameter,
-            surface_parameters: surface.parameters_of(hit.point, tol),
-            point: hit.point,
-            multiplicity: hit.multiplicity,
-        })
-    });
+    let hits = hits
+        .into_iter()
+        .filter_map(|hit| curve_surface_hit(hit, curve, surface, range, tol));
     CurveSurfaceIntersection::exact(hits, CurveSurfaceOverlapList::new())
+}
+
+/// One hit of [`curve_surface_hits`]: `None` outside the curve's range.
+/// Always inlined: the router's hot path reads it once per hit.
+#[inline(always)]
+fn curve_surface_hit(
+    hit: ConicSurfaceHit,
+    curve: &impl ParametricCurve,
+    surface: &impl ParametricSurface,
+    range: Option<(f64, f64)>,
+    tol: Tolerance,
+) -> Option<CurveSurfaceHit> {
+    let curve_parameter = match range {
+        Some(range) => in_range(
+            hit.parameter,
+            range,
+            curve.period(),
+            |parameter| curve.derivative(parameter, 1).magnitude(),
+            tol,
+        )?,
+        None => hit.parameter,
+    };
+    Some(CurveSurfaceHit {
+        curve_parameter,
+        surface_parameters: surface.parameters_of(hit.point, tol),
+        point: hit.point,
+        multiplicity: hit.multiplicity,
+    })
 }
 
 /// The whole curve lies on the surface: a trimmed curve over its `range`,
