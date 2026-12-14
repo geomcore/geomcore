@@ -60,7 +60,7 @@ the Python distribution are versioned in lockstep.
   leaves is one contact, at its crossing or where it comes nearest; and a
   crossing just inside a range end, which the solver merged with its twin
   just outside into a tangent point past the end and dropped, is found.
-  On a sweep of 40,000 curve–surface pairs placed within a few tolerances
+  On a sweep of 39,600 curve–surface pairs placed within a few tolerances
   of each other, 427 answers that no point of could be right are now
   right, and no other answer changed from right to wrong.
 - Curve–surface and curve–curve answers no longer change when the shapes
