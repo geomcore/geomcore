@@ -393,6 +393,51 @@ fn test_a_plane_missing_a_narrow_cone_by_more_than_tolerance_meets_only_its_apex
 }
 
 #[test]
+fn test_a_plane_near_a_cone_apex_is_tangent_when_offset_and_drift_add_up_within_confusion() {
+    // #526: the apex's offset from the plane and the nearest generator's
+    // drift from it over the reach each pass alone, but the generator
+    // strays by their sum. With a reach of 10, a plane offset by
+    // `offset` confusions and turned so the generator drifts `drift`
+    // confusions over it.
+    let tol = Tolerance::DEFAULT;
+    let phi = 0.5_f64;
+    let cone = Cone::from_frame(Frame::WORLD, phi, 1.0).unwrap();
+    let reach = 10.0;
+    let section = |offset: f64, drift: f64| {
+        let turned = phi + (drift * tol.confusion / reach).asin();
+        let normal = Vector::new(turned.cos(), 0.0, -turned.sin());
+        let origin = cone.apex() + normal * (offset * tol.confusion);
+        let plane = Plane::new(origin, normal).unwrap();
+        (plane, plane_cone_within(&plane, &cone, || reach, tol))
+    };
+    for (offset, drift) in [(0.0, 0.9), (0.9, 0.05), (0.3, 0.6), (-0.6, 0.3)] {
+        let (plane, result) = section(offset, drift);
+        let PlaneConeIntersection::TangentLine(line) = result else {
+            panic!("offset {offset}, drift {drift}: expected the ruling, got {result:?}");
+        };
+        for t in [-reach, 0.0, reach] {
+            let point = line.point_at(t);
+            assert!(plane.contains(point, tol), "{point:?} off the plane");
+            assert!(cone.contains(point, tol), "{point:?} off the cone");
+        }
+    }
+    for (offset, drift) in [(0.6, 0.6), (-0.6, 0.6), (0.0, 1.1)] {
+        let (_, result) = section(offset, drift);
+        assert!(
+            matches!(result, PlaneConeIntersection::ApexPoint(_)),
+            "offset {offset}, drift {drift}: expected the apex, got {result:?}"
+        );
+    }
+    // Untrimmed, the reach is the cone's own, out to its reference circle
+    // about 2.1 from the apex, over which the generator drifts 0.13.
+    let (plane, _) = section(0.6, 0.6);
+    assert!(matches!(
+        plane.intersect_exact(&cone, tol),
+        PlaneConeIntersection::TangentLine(_)
+    ));
+}
+
+#[test]
 fn test_a_plane_cutting_just_into_a_cone_through_its_apex_keeps_both_lines() {
     // #526: the reach decides only the plane that misses the cone. Turned
     // 1e-8 into it, the plane cuts two generators about 1e-4 apart at unit
