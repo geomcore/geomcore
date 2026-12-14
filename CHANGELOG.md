@@ -128,6 +128,48 @@ the Python distribution are versioned in lockstep.
   the tolerance between the crossings, meet twice (part of #524). The
   root clustering merged the two crossings into one double root whose
   point lay off the other conic, and both were dropped.
+- Conics in different planes that pass within the tolerance of each
+  other meet there (#524). Two conics in crossing planes were read only
+  where one crosses the other's plane, kept when that point lay within
+  the tolerance of the other conic: curves passing within it at a shallow
+  angle cross the plane tens to hundreds of tolerances away, and nothing
+  came back. From each such crossing, a Newton search on the distance
+  between the curves now follows it down, forking where the crossing lies
+  between two approaches, and the curves meet at the midpoint of their
+  nearest points when those are within the tolerance. Curves near
+  tangency that come within the tolerance twice, a hump apart, meet at
+  both: the search walks along both curves from the approach it found,
+  and from a crossing within the tolerance of the other conic but not on
+  it. Where one conic crosses the other's plane only far from it, the
+  other's crossings seed the search too. A line passing within the
+  tolerance of a circle, an ellipse, a parabola or a hyperbola it does not
+  cross, or touching one in its plane at a point off it in space, is read
+  the same way. The search stops at its first step where the curves pass
+  more than 1,024 tolerances apart.
+- Near-coincident conics restricted to ranges meet only where they stay
+  within the tolerance of each other (#524). Two conics of one kind were
+  the same curve when their origins, axes and sizes agreed, each within
+  the tolerance: their effects added up, so an overlap over the whole
+  common range could part by up to 2.6 tolerances, and a pair just
+  outside the test, running within the tolerance over a stretch, got
+  neither a point nor an overlap. Two conics whose distance over the range
+  is bounded by 256 tolerances are now read on that distance: an overlap
+  over each stretch within the tolerance inside both ranges, its ends
+  bisected, or a point where the stretch is no longer than the tolerance.
+  An overlap reaching the seam of a second range a whole turn long maps
+  onto the end of that range its direction asks for.
+- A contact the closed forms place just past a range end, moved onto it,
+  is read where the curves come nearest inside the ranges (#524). Two
+  circles in parallel planes half a tolerance apart, crossing in
+  projection, were read as touching at the centre line, at a range start
+  and the edge of where they stay within the tolerance, rather than at the
+  crossing inside the range.
+- Curves crossing just past a range end at so shallow an angle that they
+  stay within the tolerance of each other back inside the range meet
+  where they come nearest inside it (#524). A crossing past a range end was
+  dropped: two circles crossing 1,000 tolerances before a range start, at
+  an angle whose sine is below a thousandth, stay within 0.2 tolerances of
+  each other past it, and nothing came back.
 
 ## [0.54.0] - 2026-12-01
 

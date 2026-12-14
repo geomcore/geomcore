@@ -11,7 +11,8 @@
 
 use super::closed_form::Ranges;
 use super::line_pair::{lie_along, segments_within_tolerance};
-use super::settled_hit::{lies_on_both, point_confusion, settled_hit};
+use super::near_coincident::{ConicCarrier, near_coincident};
+use super::settled_hit::{lies_on_both, point_confusion, settled_hit, shallow_past_range};
 use super::{CurveBasis, CurveTier, coincident_overlaps, kept_parameter};
 use crate::InlineList;
 use crate::base::tier::TierPoint;
@@ -761,14 +762,25 @@ fn curve_curve_hits<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P>, H: Into<So
             |parameter| second.speed(parameter),
             tol,
         );
+        // A contact moved onto a range end stands where the curves part
+        // from the range: they may come nearer inside it.
+        let moved_to_end = |kept: Option<f64>, found: f64, range: Option<(f64, f64)>| {
+            matches!((kept, range), (Some(kept), Some((low, high)))
+                if kept != found && (kept == low || kept == high))
+        };
+        let contact_at_end = hit.contact
+            && (moved_to_end(first_parameter, found, first_range)
+                || moved_to_end(second_parameter, found_second, second_range));
         let read = match (first_parameter, second_parameter) {
             // A crossing at the parameters the solver gave lies on both
             // curves. A contact, whose roots may have merged off the
             // curves, a point given without its parameters, or a
-            // parameter moved to a range end is checked.
+            // parameter moved to a range end is checked; a contact moved
+            // to a range end is read where the curves come nearest.
             (Some(s), Some(t))
                 if (!hit.contact && hit.first == Some(s) && hit.second == Some(t))
-                    || lies_on_both(hit.point, first.point_at(s), second.point_at(t), tol) =>
+                    || (!contact_at_end
+                        && lies_on_both(hit.point, first.point_at(s), second.point_at(t), tol)) =>
             {
                 count.set(count.get() + 1);
                 return Some(GenericCurveCurveHit {
@@ -778,8 +790,27 @@ fn curve_curve_hits<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P>, H: Into<So
                     multiplicity: hit.multiplicity,
                 });
             }
-            // A crossing beyond a range is not the curves' to report.
-            (None, _) | (_, None) if !hit.contact => None,
+            // A crossing beyond a range is not the curves' to report,
+            // unless so shallow that the curves stay within confusion of
+            // each other back inside the range.
+            (None, _) | (_, None)
+                if !hit.contact
+                    && !shallow_past_range(
+                        (
+                            first,
+                            found,
+                            first_parameter.is_none().then_some(first_range).flatten(),
+                        ),
+                        (
+                            second,
+                            found_second,
+                            second_parameter.is_none().then_some(second_range).flatten(),
+                        ),
+                        tol,
+                    ) =>
+            {
+                None
+            }
             // A contact past a range end, or a point off a curve: read
             // where the curves come nearest inside the ranges.
             _ => settled_hit(
@@ -841,7 +872,7 @@ fn without_moved_duplicates<P: CurveTier>(
 /// elementary enum and the overlap mapping exists once per tier.
 #[cold]
 #[inline(never)]
-fn curves_coincide<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P>>(
+pub(super) fn curves_coincide<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P>>(
     first: &A,
     second: &B,
     (first_range, second_range): Ranges,
@@ -998,6 +1029,9 @@ impl CircleCircleIntersection {
         ranges: Ranges,
         tol: Tolerance,
     ) -> CurveCurveIntersection {
+        if let Some(near) = near_coincident(a, b, ranges, tol) {
+            return near;
+        }
         // The solver finds the points only: the angles are left to the caller.
         let at = |p: Point, m: u32| pair(None, p, None, m);
         let slots = match self {
@@ -1016,13 +1050,20 @@ impl CircleCircleIntersection {
 
 impl ConicConicIntersection {
     #[inline]
-    pub(super) fn into_family<A: CurveBasis<Point>, B: CurveBasis<Point>>(
+    pub(super) fn into_family<A, B>(
         self,
         first: &A,
         second: &B,
         ranges: Ranges,
         tol: Tolerance,
-    ) -> CurveCurveIntersection {
+    ) -> CurveCurveIntersection
+    where
+        A: CurveBasis<Point> + ConicCarrier,
+        B: CurveBasis<Point> + ConicCarrier,
+    {
+        if let Some(near) = near_coincident(first, second, ranges, tol) {
+            return near;
+        }
         match self {
             ConicConicIntersection::Hits(hits) => {
                 curve_curve_hits(hits, first, second, ranges, tol)
@@ -1086,6 +1127,9 @@ impl CircleCircle2DIntersection {
         ranges: Ranges,
         tol: Tolerance,
     ) -> CurveCurveIntersection2D {
+        if let Some(near) = near_coincident(a, b, ranges, tol) {
+            return near;
+        }
         let at = |point, multiplicity| pair(None, point, None, multiplicity);
         let slots = match self {
             CircleCircle2DIntersection::Points(p, q) => [Some(at(p, 1)), Some(at(q, 1))],
@@ -1099,13 +1143,20 @@ impl CircleCircle2DIntersection {
 
 impl Conic2DIntersection {
     #[inline(always)]
-    pub(super) fn into_family<A: CurveBasis<Point2D>, B: CurveBasis<Point2D>>(
+    pub(super) fn into_family<A, B>(
         self,
         first: &A,
         second: &B,
         ranges: Ranges,
         tol: Tolerance,
-    ) -> CurveCurveIntersection2D {
+    ) -> CurveCurveIntersection2D
+    where
+        A: CurveBasis<Point2D> + ConicCarrier,
+        B: CurveBasis<Point2D> + ConicCarrier,
+    {
+        if let Some(near) = near_coincident(first, second, ranges, tol) {
+            return near;
+        }
         match self {
             Conic2DIntersection::Hits(hits) => {
                 // The pair was solved in space with no ranges, so a lone

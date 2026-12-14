@@ -12,6 +12,7 @@
 
 use super::{CurveBasis, CurveTier};
 use crate::Tolerance;
+use crate::base::tier::operations::VectorOperations;
 use crate::math::parameter_range::{nearest_end, representative};
 use crate::operations::intersect::GenericCurveCurveHit;
 
@@ -161,4 +162,38 @@ pub(super) fn settled_hit<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P>>(
         }
     }
     within(best).then(|| found(inner, best))
+}
+
+/// Whether curves crossing at `first(found)`, `second(found_second)` past
+/// the given range ends (`None` for a curve inside its range) cross so
+/// shallowly that they may stay within confusion of each other back to
+/// those ends: the sine of their angle times the farther excess, measured
+/// along the curves, is within confusion. Their tangents are read once,
+/// only for a crossing beyond a range.
+#[inline(never)]
+pub(super) fn shallow_past_range<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P>>(
+    (first, found, first_range): (&A, f64, Option<(f64, f64)>),
+    (second, found_second, second_range): (&B, f64, Option<(f64, f64)>),
+    tol: Tolerance,
+) -> bool {
+    let (along, along_second) = (
+        first.first_derivative(found),
+        second.first_derivative(found_second),
+    );
+    let (speed, speed_second) = (along.magnitude(), along_second.magnitude());
+    let cosine = along.dot(along_second) / (speed * speed_second);
+    let sine = (1.0 - cosine * cosine).max(0.0).sqrt();
+    // How far `parameter` lies past the nearer end of `range`, round the
+    // period of a periodic curve.
+    let excess = |parameter: f64, range: Option<(f64, f64)>, period: Option<f64>| {
+        range.map_or(0.0, |(low, high)| match period {
+            Some(period) => (low - parameter)
+                .rem_euclid(period)
+                .min((parameter - high).rem_euclid(period)),
+            None => (low - parameter).max(parameter - high).max(0.0),
+        })
+    };
+    let excess = (excess(found, first_range, first.cycle_length()) * speed)
+        .max(excess(found_second, second_range, second.cycle_length()) * speed_second);
+    excess * sine <= tol.confusion
 }

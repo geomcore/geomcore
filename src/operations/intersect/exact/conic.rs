@@ -21,6 +21,7 @@
 //! planes cross: the hits of one conic on the other's plane, kept when
 //! they lie on the other conic.
 
+use super::nearest_approach::{NearestApproach, approaches_over_humps, nearest_approaches};
 use crate::Direction;
 use crate::geometry::curves::{ParametricCurve, PointExtrema};
 use crate::geometry::surfaces::ParametricSurface;
@@ -554,6 +555,32 @@ pub(crate) fn intersect_conic_conic<A: Conic, B: Conic>(
     ConicConicIntersection::Hits(hits.to_vec())
 }
 
+/// Adds to `hits` each approach of `conic` and `other` farther than
+/// confusion from every hit already there, while room remains.
+fn keep_approaches<A: Conic, B: Conic>(
+    hits: &mut InlineList<CurveCurveHit, 4>,
+    approaches: &[NearestApproach],
+    conic: &A,
+    other: &B,
+    tol: Tolerance,
+) {
+    for near in approaches {
+        let confusion = point_tolerance(near.point, tol).confusion;
+        if hits.len() < 4
+            && hits
+                .iter()
+                .all(|k| k.point.distance(near.point) > confusion)
+        {
+            hits.push(CurveCurveHit {
+                first_parameter: conic.parameter_in_bounds(near.first_parameter, tol),
+                point: near.point,
+                second_parameter: other.parameter_in_bounds(near.second_parameter, tol),
+                multiplicity: 1,
+            });
+        }
+    }
+}
+
 /// The hits of `conic` on `other`, with `conic`'s parameter first, or
 /// `None` when they are the same curve. The solve yields `conic`'s
 /// parameter; `other`'s is recovered from the point.
@@ -588,9 +615,20 @@ fn conic_conic_hits<A: Conic, B: Conic>(
         if let ConicSurfaceIntersection::Hits(on_plane) =
             intersect_conic_quadric(conic, &plane, tol)
         {
+            // The crossings more than confusion from the other conic, and
+            // the parameters of those within it but not on it.
+            let mut apart: InlineList<(f64, Point), 4> = InlineList::new();
+            let mut near_misses: InlineList<(f64, f64), 4> = InlineList::new();
             for h in on_plane {
                 if other.contains(h.point, point_tolerance(h.point, tol)) {
                     let mut found = hit(h.parameter, h.point, 1);
+                    // Off the other conic though within confusion: the
+                    // curves pass near tangency and may come within
+                    // confusion again, a hump away.
+                    let off = other.point_at(found.second_parameter).distance(h.point);
+                    if off > NEAR_MISS * tol.confusion {
+                        near_misses.push((h.parameter, found.second_parameter));
+                    }
                     if h.multiplicity >= 2 {
                         let along = other.derivative(found.second_parameter, 1);
                         if along.dot(normal).abs() <= along_tolerance * along.magnitude() {
@@ -598,6 +636,37 @@ fn conic_conic_hits<A: Conic, B: Conic>(
                         }
                     }
                     hits.push(found);
+                } else {
+                    apart.push((h.parameter, h.point));
+                }
+            }
+            // The curves may pass within confusion of each other away from
+            // where `conic` crosses the other's plane: searched from each
+            // crossing apart, kept where no hit stands already, as the
+            // search from a crossing far from the other conic may end at
+            // another where they meet.
+            let searched = apart.iter().map(|&(parameter, point)| {
+                let start = other.foot_parameter(point, tol);
+                nearest_approaches(conic, parameter, other, start, tol)
+            });
+            let beyond_near_misses = near_misses.iter().map(|&(parameter, start)| {
+                approaches_over_humps(conic, parameter, other, start, tol)
+            });
+            for approaches in searched.chain(beyond_near_misses) {
+                keep_approaches(&mut hits, &approaches, conic, other, tol);
+            }
+            // Crossing the other's plane only far from the other conic,
+            // `conic` may still pass near it where the other crosses
+            // `conic`'s plane: searched from there too.
+            if hits.is_empty()
+                && !apart.is_empty()
+                && let ConicSurfaceIntersection::Hits(on_own_plane) =
+                    intersect_conic_quadric(other, &Plane::from_frame(frame), tol)
+            {
+                for h in on_own_plane {
+                    let start = conic.foot_parameter(h.point, tol);
+                    let approaches = nearest_approaches(conic, start, other, h.parameter, tol);
+                    keep_approaches(&mut hits, &approaches, conic, other, tol);
                 }
             }
         }
@@ -653,6 +722,11 @@ fn conic_conic_hits<A: Conic, B: Conic>(
 /// The most doublings of the step that looks for a sign change of the
 /// side function on either side of a merged root.
 const SPLIT_STEPS: u32 = 64;
+
+/// The fraction of confusion a crossing of the other conic's plane may
+/// stand off that conic and still be read as crossing it, not passing it
+/// near tangency: well above the rounding of the plane section.
+const NEAR_MISS: f64 = 1e-3;
 
 /// The crossings on either side of `t`, a root the clustering merged
 /// where the curves stand apart: the nearest change of sign of `side` each

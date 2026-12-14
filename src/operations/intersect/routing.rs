@@ -99,6 +99,7 @@ macro_rules! curve_operands_2d {
 mod closed_form;
 mod exact_family;
 mod line_pair;
+mod near_coincident;
 mod settled_hit;
 mod swept_plane;
 mod trimmed_surface;

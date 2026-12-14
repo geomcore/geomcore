@@ -2,6 +2,7 @@
 //! plane: one result type per pair, solved in closed form.
 
 use super::conic::Conic;
+use super::nearest_approach::{NearestApproach, nearest_approaches};
 use crate::geometry::curves::ParametricCurve;
 use crate::geometry::curves::ParametricCurve2D;
 use crate::geometry::curves::PointExtrema;
@@ -269,7 +270,17 @@ impl IntersectExact<Circle> for Line {
                 if circle.contains(p, tol) {
                     LineCircleIntersection::Tangent(t, p)
                 } else {
-                    LineCircleIntersection::Empty
+                    // The line may pass within confusion of the circle
+                    // away from where it crosses the plane.
+                    let start = circle.foot_parameter(p, tol);
+                    match nearest_approaches(self, t, circle, start, tol)[..] {
+                        [near] => LineCircleIntersection::Tangent(near.first_parameter, near.point),
+                        [one, other] => LineCircleIntersection::Points(
+                            (one.first_parameter, one.point),
+                            (other.first_parameter, other.point),
+                        ),
+                        _ => LineCircleIntersection::Empty,
+                    }
                 }
             }
             LinePlaneIntersection::Parallel => LineCircleIntersection::Empty,
@@ -298,8 +309,24 @@ impl IntersectExact<Circle> for Line {
                         )
                     }
                     LineCircle2DIntersection::Tangent(_, p) => {
+                        // Touching in the plane, off the circle in space:
+                        // the line may pass it nearest elsewhere, or twice.
                         let q = plane.point_at(p.x, p.y);
-                        LineCircleIntersection::Tangent(self.parameter_of(q, tol), q)
+                        let t = self.parameter_of(q, tol);
+                        let start = circle.parameter_of(q, tol);
+                        if circle.point_at(start).distance(self.point_at(t)) <= tol.confusion {
+                            return LineCircleIntersection::Tangent(t, q);
+                        }
+                        match nearest_approaches(self, t, circle, start, tol)[..] {
+                            [near] => {
+                                LineCircleIntersection::Tangent(near.first_parameter, near.point)
+                            }
+                            [one, other] => LineCircleIntersection::Points(
+                                (one.first_parameter, one.point),
+                                (other.first_parameter, other.point),
+                            ),
+                            _ => LineCircleIntersection::Tangent(t, q),
+                        }
                     }
                     LineCircle2DIntersection::Empty => LineCircleIntersection::Empty,
                 }
@@ -346,6 +373,7 @@ impl IntersectExact<Ellipse> for Line {
         line_meets_placed_conic(
             self,
             &conic,
+            ellipse,
             |p| ellipse.contains(p, tol),
             |p| ellipse.parameter_in_bounds(ellipse.foot_parameter(p, tol), tol),
             tol,
@@ -391,6 +419,7 @@ impl IntersectExact<Parabola> for Line {
         line_meets_placed_conic(
             self,
             &conic,
+            parabola,
             |p| parabola.contains(p, tol),
             |p| parabola.foot_parameter(p, tol),
             tol,
@@ -436,6 +465,7 @@ impl IntersectExact<Hyperbola> for Line {
         line_meets_placed_conic(
             self,
             &conic,
+            hyperbola,
             |p| hyperbola.contains(p, tol),
             |p| hyperbola.foot_parameter(p, tol),
             tol,
@@ -727,10 +757,16 @@ fn line_meets_plane_near(
 fn line_meets_placed_conic(
     line: &Line,
     conic: &PlacedConic,
+    curve: &impl ParametricCurve,
     contains: impl Fn(Point) -> bool,
     conic_parameter_of: impl Fn(Point) -> f64,
     tol: Tolerance,
 ) -> LineConicIntersection {
+    let hit = |near: &NearestApproach| LineConicHit {
+        line_parameter: near.first_parameter,
+        point: near.point,
+        conic_parameter: near.second_parameter,
+    };
     match line_meets_plane_near(line, &conic.plane, conic.origin, conic.extent, tol) {
         LinePlaneIntersection::Point(t, p) => {
             if contains(p) {
@@ -740,7 +776,13 @@ fn line_meets_placed_conic(
                     conic_parameter: conic_parameter_of(p),
                 })
             } else {
-                LineConicIntersection::Empty
+                // The line may pass within confusion of the conic away
+                // from where it crosses the plane.
+                match nearest_approaches(line, t, curve, conic_parameter_of(p), tol)[..] {
+                    [near] => LineConicIntersection::Tangent(hit(&near)),
+                    [one, other] => LineConicIntersection::Points(hit(&one), hit(&other)),
+                    _ => LineConicIntersection::Empty,
+                }
             }
         }
         LinePlaneIntersection::Parallel => LineConicIntersection::Empty,
@@ -783,7 +825,31 @@ fn line_meets_placed_conic(
             }
             match hits.len() {
                 2 => LineConicIntersection::Points(hits[0], hits[1]),
-                1 => LineConicIntersection::Tangent(hits[0]),
+                1 if curve
+                    .point_at(hits[0].conic_parameter)
+                    .distance(hits[0].point)
+                    <= tol.confusion =>
+                {
+                    LineConicIntersection::Tangent(hits[0])
+                }
+                1 => {
+                    // A lone hit off the conic in space, a touching in the
+                    // plane: the line may pass the conic nearest elsewhere,
+                    // or twice.
+                    let lone = hits[0];
+                    let near = nearest_approaches(
+                        line,
+                        lone.line_parameter,
+                        curve,
+                        lone.conic_parameter,
+                        tol,
+                    );
+                    match near[..] {
+                        [near] => LineConicIntersection::Tangent(hit(&near)),
+                        [one, other] => LineConicIntersection::Points(hit(&one), hit(&other)),
+                        _ => LineConicIntersection::Tangent(lone),
+                    }
+                }
                 _ => LineConicIntersection::Empty,
             }
         }
