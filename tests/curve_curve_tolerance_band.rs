@@ -7,9 +7,9 @@
 
 use geomcore::prelude::*;
 use geomcore::{
-    Circle, Circle2D, Ellipse, Ellipse2D, Frame, Frame2D, GenericCurveCurveIntersection, Line,
-    Line2D, Parabola, Point, Point2D, TierPoint, Tolerance, TrimmedCurve, TrimmedCurve2D, Vector,
-    Vector2D,
+    Circle, Circle2D, Ellipse, Ellipse2D, Frame, Frame2D, GenericCurveCurveIntersection, Hyperbola,
+    Line, Line2D, Parabola, Point, Point2D, TierPoint, Tolerance, TrimmedCurve, TrimmedCurve2D,
+    Vector, Vector2D,
 };
 
 fn tolerance(confusion: f64) -> Tolerance {
@@ -452,4 +452,670 @@ fn test_a_line_near_tangent_to_a_parabola_meets_it_within_confusion_of_both() {
         TrimmedCurve::new(parabola.into(), -1.0702963397353409, 3.251975601450033).unwrap();
     let result = checked!(line, parabola, tolerance(1e-7));
     assert!(has_hit_near(&result, 0.0, 1.5e-3), "{result:?}");
+}
+
+// #524: conics in different planes that pass within confusion.
+
+#[test]
+fn test_an_ellipse_and_a_parabola_in_different_planes_meet_where_they_pass_within_confusion() {
+    // Within 0.757 tol at 0.7041932 and again at 0.7053994 on the
+    // ellipse, both far inside the ranges; the ellipse pierces the
+    // parabola's plane more than tol from the parabola.
+    let ellipse = Ellipse::from_frame(
+        frame(
+            [0.13565784328687613, 0.2512806089354491, -0.134985454349152],
+            [
+                -0.030278882172057233,
+                0.5170518378747453,
+                0.8554183691298423,
+            ],
+            [
+                0.9286639708387869,
+                0.33107713556777635,
+                -0.16724580583731533,
+            ],
+            [
+                -0.36968421464859363,
+                0.7893322033558396,
+                -0.4901920584679726,
+            ],
+        ),
+        0.00599602894409946,
+        0.004483332212056746,
+    )
+    .unwrap();
+    let parabola = Parabola::from_frame(
+        frame(
+            [
+                0.13681697544954294,
+                0.2554737405600606,
+                -0.12978363117170094,
+            ],
+            [0.4718321762461391, 0.8199236940991195, -0.32419058177819676],
+            [0.4865058080041674, -0.5487633447851988, -0.679831516037888],
+            [
+                -0.7353138759992527,
+                0.16304578275752604,
+                -0.6578218425135647,
+            ],
+        ),
+        0.002674431760352262,
+    )
+    .unwrap();
+    let ellipse: TrimmedCurve =
+        TrimmedCurve::new(ellipse.into(), 0.06617194886670752, 2.635697971018234).unwrap();
+    let parabola: TrimmedCurve =
+        TrimmedCurve::new(parabola.into(), -0.02355818493279936, 0.013083594698302508).unwrap();
+    let result = checked!(ellipse, parabola, tolerance(1e-9));
+    assert!(has_hit_near(&result, 0.7041932, 2e-4), "{result:?}");
+    assert!(has_hit_near(&result, 0.7053994, 2e-4), "{result:?}");
+}
+
+#[test]
+fn test_an_ellipse_and_a_hyperbola_in_different_planes_meet_where_they_pass_within_confusion() {
+    // Within 0.539 tol at 4.7795271 on the ellipse.
+    let ellipse = Ellipse::from_frame(
+        frame(
+            [
+                -0.3252702183428453,
+                0.30406768436670245,
+                -0.48105418513772863,
+            ],
+            [
+                0.9622616325875724,
+                -0.21606967819334497,
+                -0.1654280647753714,
+            ],
+            [0.2717509930829418, 0.7310858911925769, 0.625831301116835],
+            [
+                -0.014281043671071192,
+                -0.6471686904235867,
+                0.7622130528448626,
+            ],
+        ),
+        0.007578624188627616,
+        0.00328309306705593,
+    )
+    .unwrap();
+    let hyperbola = Hyperbola::from_frame(
+        frame(
+            [
+                -0.32059208691185953,
+                0.29081500629948015,
+                -0.48382034301606874,
+            ],
+            [-0.40412165630990365, 0.91336709027133, 0.0494595320501972],
+            [0.9018685701513912, 0.4068943752666856, -0.1451552601507054],
+            [
+                -0.15270484299597534,
+                -0.014054386703729764,
+                -0.9881719006022975,
+            ],
+        ),
+        0.011794254209096423,
+        0.0022211851677959296,
+    )
+    .unwrap();
+    let ellipse: TrimmedCurve =
+        TrimmedCurve::new(ellipse.into(), 2.812910100618455, 9.09609540779804).unwrap();
+    let hyperbola: TrimmedCurve =
+        TrimmedCurve::new(hyperbola.into(), -0.9066836592302854, 1.1540799959335957).unwrap();
+    let result = checked!(ellipse, hyperbola, tolerance(1e-9));
+    assert!(has_hit_near(&result, 4.7795271, 1e-3), "{result:?}");
+}
+
+#[test]
+fn test_a_line_passing_within_confusion_of_a_circle_it_does_not_pierce_meets_it() {
+    // The line pierces the circle's plane more than tol from the circle,
+    // and passes within 0.869 tol of it at -0.171 on the line.
+    let line = segment(
+        [-6373.982267407527, 30563.86093553098, 16234.322338747177],
+        [-0.606418608900175, -0.23149364159291633, 0.7607017580376867],
+        (-1777.6531851035804, 1530.6839082902995),
+    );
+    let circle = Circle::from_frame(
+        frame(
+            [-6288.756092393129, 30716.958393496505, 16348.853198754543],
+            [0.332323723453852, -0.15288861122789932, -0.9306911493006539],
+            [
+                -0.6504331088875772,
+                -0.7517366134151713,
+                -0.10876044737831222,
+            ],
+            [-0.683006378954552, 0.6414960144910441, -0.3492637251411853],
+        ),
+        209.3315066992443,
+    )
+    .unwrap();
+    let circle: TrimmedCurve =
+        TrimmedCurve::new(circle.into(), 1.2319629863095218, 7.5151482934891085).unwrap();
+    let result = checked!(line, circle, tolerance(1e-4));
+    assert!(has_hit_near(&result, -0.171, 0.03), "{result:?}");
+}
+
+#[test]
+fn test_a_line_running_near_an_ellipse_plane_meets_the_ellipse_where_it_passes_within_confusion() {
+    // Within 0.529 tol at -3.6e-6 on the line, the curves within tol of
+    // each other from -0.711 to 0.970.
+    let line = segment(
+        [31634.08484591929, 45813.514646641524, 35403.664372252024],
+        [-0.13510629854577402, 0.928102016507272, -0.3469480293190839],
+        (-615.789321574149, 2744.45578479101),
+    );
+    let ellipse = Ellipse::from_frame(
+        frame(
+            [32009.93151051855, 46899.584032579834, 34467.553068863235],
+            [-0.4236892676777493, -0.5773529029316583, 0.6979620547931527],
+            [
+                0.6635285165605167,
+                -0.7223595160301631,
+                -0.19474762466245643,
+            ],
+            [0.6166176385457142, 0.38060524835721327, 0.6891460895610244],
+        ),
+        1586.8251469084908,
+        838.94693210087,
+    )
+    .unwrap();
+    let ellipse: TrimmedCurve =
+        TrimmedCurve::new(ellipse.into(), 0.4340814919231396, 2.1602487477854826).unwrap();
+    let result = checked!(line, ellipse, tolerance(1e-4));
+    assert!(has_hit_near(&result, 0.0, 0.97), "{result:?}");
+}
+
+#[test]
+fn test_circles_touching_inside_near_a_range_start_meet_where_they_come_nearest() {
+    // Coplanar circles, the smaller inside; within 0.537 tol at 6.1815780
+    // on the first, 2,214 tol inside the second's range start.
+    let first = Circle::from_frame(
+        frame(
+            [16.068431860194227, -2.3446940824315314, 5.619139408117367],
+            [
+                -0.8392648072240734,
+                -0.4954942264991977,
+                0.22387508762946517,
+            ],
+            [0.5281989759392404, -0.6452987067762446, 0.5519016405571233],
+            [-0.12899777196477777, 0.5814422159930152, 0.803296037765191],
+        ),
+        0.266816721778496,
+    )
+    .unwrap();
+    let first: TrimmedCurve =
+        TrimmedCurve::new(first.into(), 0.54729630255548, 6.830481609735067).unwrap();
+    let second = Circle::from_frame(
+        frame(
+            [16.981194199276075, -1.9063130857081751, 5.4484067642042096],
+            [-0.8325358228387404, -0.5035940228901026, 0.2308184650316876],
+            [0.538742683029983, -0.6389976600665255, 0.5490339806525281],
+            [-0.12899777196477782, 0.5814422159930153, 0.803296037765191],
+        ),
+        1.2936869530452195,
+    )
+    .unwrap();
+    let second: TrimmedCurve =
+        TrimmedCurve::new(second.into(), 6.168134765061085, 6.594281426622084).unwrap();
+    let result = checked!(first, second, tolerance(1e-7));
+    assert!(has_hit_near(&result, 6.1815780, 1e-5), "{result:?}");
+}
+
+#[test]
+fn test_circles_crossing_shallowly_just_before_a_range_start_meet_inside_it() {
+    // The circles cross 1,000 tol before the first's range start, at so
+    // shallow an angle that they stay within confusion past it: nearest,
+    // at 0.2 tol, at 6.0157393 on the first.
+    let first = Circle::from_frame(
+        frame(
+            [36.53020389573273, -35.885229764898064, -23.980188069815963],
+            [
+                0.08492662482252124,
+                -0.8550494565364581,
+                -0.5115446170892257,
+            ],
+            [0.4732479691590223, -0.41717894060614114, 0.7758853595742086],
+            [
+                -0.8768259964685787,
+                -0.30798077600955154,
+                0.3692208194636899,
+            ],
+        ),
+        1.3448919913167385,
+    )
+    .unwrap();
+    let first: TrimmedCurve =
+        TrimmedCurve::new(first.into(), 6.015694982626846, 8.826931930822694).unwrap();
+    let second = Circle::from_frame(
+        frame(
+            [36.65350270773684, -36.775419272938954, -24.98883631079805],
+            [
+                0.9840966467991678,
+                0.12602920095378264,
+                -0.12518158916384306,
+            ],
+            [
+                -0.17762782309480202,
+                0.7039936099834477,
+                -0.6876346075969964,
+            ],
+            [
+                0.0014649987153013966,
+                0.6989346447339869,
+                0.7151840435645498,
+            ],
+        ),
+        0.20659766171895685,
+    )
+    .unwrap();
+    let second: TrimmedCurve =
+        TrimmedCurve::new(second.into(), 2.229101271372424, 3.579308716288394).unwrap();
+    let result = checked!(first, second, tolerance(1e-7));
+    assert!(has_hit_near(&result, 6.0157393, 1e-4), "{result:?}");
+}
+
+#[test]
+fn test_circles_in_different_planes_passing_within_confusion_twice_meet_at_both() {
+    // Within tol at 5.35114 (0.66 tol) and 5.35190 (0.60 tol) on the
+    // first, 1.46 tol apart between them.
+    let first = Circle::from_frame(
+        frame(
+            [47.598467674737094, -43.02068308045571, -44.13474885835245],
+            [-0.5975895593886824, 0.21532445791262975, 0.7723484293596206],
+            [
+                -0.7599081172956756,
+                -0.4593926365989122,
+                -0.4598891808977913,
+            ],
+            [0.25578579275984453, -0.8617388138312746, 0.4381550467116475],
+        ),
+        0.814809219906725,
+    )
+    .unwrap();
+    let first: TrimmedCurve =
+        TrimmedCurve::new(first.into(), 4.553902973653639, 6.831439486216491).unwrap();
+    let second = Circle::from_frame(
+        frame(
+            [48.01509099173442, -42.493553099875164, -42.855632187366524],
+            [
+                -0.8356954383488522,
+                -0.056144241989811584,
+                0.546315804653599,
+            ],
+            [0.5257496076096199, 0.20575323167655363, 0.825380492714109],
+            [
+                -0.1587466044400656,
+                0.9769920325908723,
+                -0.14242922394194746,
+            ],
+        ),
+        0.6500898090392324,
+    )
+    .unwrap();
+    let second: TrimmedCurve =
+        TrimmedCurve::new(second.into(), 0.894273995991635, 5.813485392009758).unwrap();
+    let result = checked!(first, second, tolerance(1e-7));
+    assert!(has_hit_near(&result, 5.35114, 2e-4), "{result:?}");
+    assert!(has_hit_near(&result, 5.35190, 2e-4), "{result:?}");
+}
+
+#[test]
+fn test_circles_passing_within_confusion_where_one_crosses_the_others_plane_meet_again_past_a_hump()
+{
+    // The first crosses the second's plane 0.8 tol off the second, at
+    // 4.44219, and comes within 0.759 tol again at 4.440661, a hump past.
+    let first = Circle::from_frame(
+        frame(
+            [19096.300670600405, 47245.42001197423, -10523.066854208177],
+            [-0.35679827035703526, 0.2653398456094421, 0.8957062914829758],
+            [0.9228808265257692, 0.24880230930433278, 0.29391902101759987],
+            [-0.14486536612089587, 0.931499960932253, -0.333649289646884],
+        ),
+        426.15478214878516,
+    )
+    .unwrap();
+    let first: TrimmedCurve =
+        TrimmedCurve::new(first.into(), 2.3489542757826385, 6.998937066543865).unwrap();
+    let second = Circle::from_frame(
+        frame(
+            [19404.30339218203, 49476.126524560445, -10828.814561459732],
+            [-0.5910697234465634, -0.5903373959985729, 0.5496711206807459],
+            [-0.2629466948457722, 0.7852410884110557, 0.5605849344574869],
+            [
+                -0.7625585995151372,
+                0.18681057774292295,
+                -0.6193595000876857,
+            ],
+        ),
+        2451.3050955032695,
+    )
+    .unwrap();
+    let second: TrimmedCurve =
+        TrimmedCurve::new(second.into(), 4.075348452621271, 6.385420529532688).unwrap();
+    let result = checked!(first, second, tolerance(1e-4));
+    assert!(has_hit_near(&result, 4.44219, 2e-4), "{result:?}");
+    assert!(has_hit_near(&result, 4.440661, 2e-4), "{result:?}");
+}
+
+#[test]
+fn test_circles_passing_within_confusion_far_along_from_where_they_cross_planes_meet() {
+    // Each crosses the other's plane 49 tol and more off the other; they
+    // pass within 0.856 tol at 0.95656 on the first.
+    let first = Circle::from_frame(
+        frame(
+            [40.811530322095486, -36.88739187850978, -13.286135236078305],
+            [-0.6777017492596109, 0.6138442702179318, -0.4048648551937776],
+            [0.15192572423876288, 0.6555888791580556, 0.7396768185084698],
+            [0.7194712734814304, 0.43977088744583726, -0.5375524655232361],
+        ),
+        1.0675758608199772,
+    )
+    .unwrap();
+    let first: TrimmedCurve =
+        TrimmedCurve::new(first.into(), -1.0578850486744136, 2.0844067098857018).unwrap();
+    let second = Circle::from_frame(
+        frame(
+            [40.62316292871558, -36.246587643452564, -13.021643904569826],
+            [
+                -0.5095424789714578,
+                -0.18456427202586706,
+                -0.8404180457457963,
+            ],
+            [
+                -0.47675223440885767,
+                0.8736481956823618,
+                0.09719124017685583,
+            ],
+            [0.716291678794179, 0.4501942466008594, -0.5331522964573082],
+        ),
+        0.34923299252631657,
+    )
+    .unwrap();
+    let second: TrimmedCurve =
+        TrimmedCurve::new(second.into(), 1.1092841188095568, 7.392469425989143).unwrap();
+    let result = checked!(first, second, tolerance(1e-7));
+    assert!(has_hit_near(&result, 0.95656, 1e-4), "{result:?}");
+}
+
+#[test]
+fn test_a_circle_crossing_an_ellipse_plane_far_from_it_meets_it_where_the_ellipse_crosses_its_plane()
+ {
+    // The circle crosses the ellipse's plane far from the ellipse; the
+    // ellipse crosses the circle's plane 3 tol off the circle, and they
+    // pass within 0.434 tol at 2.746047 on the circle.
+    let first = Circle::from_frame(
+        frame(
+            [0.4576010949398127, -0.470677940232016, 0.47459991696160564],
+            [
+                -0.8002590684517358,
+                0.44475094383660707,
+                0.40222135860394964,
+            ],
+            [
+                -0.593751064744332,
+                -0.6815792656748724,
+                -0.42767905924545097,
+            ],
+            [0.083935072977463, -0.5810734054820862, 0.8095113346740236],
+        ),
+        0.023009665439041944,
+    )
+    .unwrap();
+    let first: TrimmedCurve = TrimmedCurve::new(first.into(), 0.0, std::f64::consts::TAU).unwrap();
+    let second = Ellipse::from_frame(
+        frame(
+            [
+                0.47347377602666124,
+                -0.49053793129506756,
+                0.46008926239786546,
+            ],
+            [
+                0.8825027060841233,
+                -0.42271171785406597,
+                -0.20616444247993926,
+            ],
+            [
+                -0.47023733700514947,
+                -0.7855125604417381,
+                -0.4023019565880463,
+            ],
+            [0.00811299208092442, 0.4519787837688063, -0.8919917927774704],
+        ),
+        0.006625191033136559,
+        0.0053949488440359055,
+    )
+    .unwrap();
+    let second: TrimmedCurve =
+        TrimmedCurve::new(second.into(), 3.856574632593413, 10.139759939772999).unwrap();
+    let result = checked!(first, second, tolerance(1e-9));
+    assert!(answers(&result, 2.746047, 2e-3), "{result:?}");
+}
+
+// #524: near-coincident conics.
+
+/// Whether `result` answers the contact at `parameter` on the first curve:
+/// an overlap holding it, or a hit within `window` of it.
+fn answers<P: TierPoint>(
+    result: &GenericCurveCurveIntersection<P>,
+    parameter: f64,
+    window: f64,
+) -> bool {
+    has_hit_near(result, parameter, window)
+        || result
+            .overlaps()
+            .iter()
+            .any(|overlap| overlap.first_range.0 <= parameter && parameter <= overlap.first_range.1)
+}
+
+#[test]
+fn test_near_coincident_hyperbolas_meet_over_the_stretch_they_stay_within_confusion() {
+    // Within tol from the range start 0.57217 to 1.60619, closest 0.394
+    // tol at 0.9511364.
+    let first = Hyperbola::from_frame(
+        frame(
+            [-38.54236044743283, -21.74413081031094, -0.9601067098843872],
+            [
+                0.49053483458822766,
+                -0.7381440257057543,
+                -0.4631619299666188,
+            ],
+            [
+                -0.28800630740484146,
+                0.36430691315229824,
+                -0.8856256770918918,
+            ],
+            [
+                0.8224523955527933,
+                0.5678238021995439,
+                -0.033884903793948234,
+            ],
+        ),
+        1.0333288687339306,
+        0.4589119767282379,
+    )
+    .unwrap();
+    let second = Hyperbola::from_frame(
+        frame(
+            [-38.54236045182472, -21.74413079527316, -0.9601067074598698],
+            [0.4905348377732973, -0.73814402657251, -0.46316192521195726],
+            [-0.2880063084926261, 0.3643069065391992, -0.8856256794584773],
+            [0.8224523932722035, 0.5678238053156639, -0.03388490693013363],
+        ),
+        1.033328821410951,
+        0.4589119767282379,
+    )
+    .unwrap();
+    let first: TrimmedCurve =
+        TrimmedCurve::new(first.into(), 0.5721725779377047, 2.47066527806696).unwrap();
+    let second: TrimmedCurve =
+        TrimmedCurve::new(second.into(), -0.9654387914192915, 1.606228426749873).unwrap();
+    let result = checked!(first, second, tolerance(1e-7));
+    assert!(answers(&result, 0.9511364, 1e-3), "{result:?}");
+}
+
+#[test]
+fn test_2d_near_coincident_ellipses_meet_over_the_stretch_they_stay_within_confusion() {
+    // Within tol from 2.46717 to the range end 2.71419, closest 0.047 tol
+    // at 2.4671671.
+    let first = Ellipse2D::from_frame(
+        frame_2d(
+            [-29418.781683159243, 45689.375003474015],
+            [-0.3022584963249786, 0.9532259970224075],
+            [-0.9532259970224075, -0.3022584963249786],
+        ),
+        2290.624305838004,
+        1158.2335659545413,
+    )
+    .unwrap();
+    let second = Ellipse2D::from_frame(
+        frame_2d(
+            [-29418.781583721375, 45689.375015681966],
+            [-0.30225842650810497, 0.953226019160642],
+            [0.9532260191606419, 0.3022584265081049],
+        ),
+        2290.6242954503987,
+        1158.2335659545413,
+    )
+    .unwrap();
+    let first: TrimmedCurve2D =
+        TrimmedCurve2D::new(first.into(), 2.2011455604195542, 2.7141869655935893).unwrap();
+    let second: TrimmedCurve2D =
+        TrimmedCurve2D::new(second.into(), -2.926043436547587, -2.4671670167552664).unwrap();
+    let result = checked!(first, second, tolerance(1e-4));
+    assert!(answers(&result, 2.4671671, 1e-6), "{result:?}");
+}
+
+#[test]
+fn test_near_coincident_ellipses_overlap_only_where_they_stay_within_confusion() {
+    // Within tol over 2.04734–3.54478 and 6.87267–8.33052 only.
+    let first = Ellipse::from_frame(
+        frame(
+            [
+                0.46879417912583876,
+                -0.36146989137626534,
+                0.10214891024104651,
+            ],
+            [
+                0.10383118362461213,
+                -0.06480352789289404,
+                0.9924815303469113,
+            ],
+            [
+                -0.9789783125604437,
+                -0.18279578141690928,
+                0.0904829587960521,
+            ],
+            [
+                0.17555782193744207,
+                -0.9810128465360771,
+                -0.08242115073065262,
+            ],
+        ),
+        0.02698035786688383,
+        0.011971207478423234,
+    )
+    .unwrap();
+    let second = Ellipse::from_frame(
+        frame(
+            [
+                0.46879417950159813,
+                -0.36146989162240317,
+                0.1021489100036096,
+            ],
+            [0.1038311870589179, -0.06480354408099064, 0.9924815289306291],
+            [0.9789783143827671, 0.1827957709600569, -0.09048296020464215],
+            [
+                -0.17555780974429033,
+                0.9810128474151916,
+                0.08242116623857033,
+            ],
+        ),
+        0.026980357032809783,
+        0.011971207478423234,
+    )
+    .unwrap();
+    let first: TrimmedCurve =
+        TrimmedCurve::new(first.into(), 2.047338664053976, 8.330523971233562).unwrap();
+    let second: TrimmedCurve =
+        TrimmedCurve::new(second.into(), -9.828023121801664, -6.209909621703467).unwrap();
+    let result = checked!(first, second, tolerance(1e-9));
+    assert!(answers(&result, 3.0, 1e-6), "{result:?}");
+    assert!(answers(&result, 7.5, 1e-6), "{result:?}");
+}
+
+#[test]
+fn test_2d_near_coincident_circles_overlap_only_where_they_stay_within_confusion() {
+    // Within tol over -9.45980 (range start) to -6.02039 only.
+    let first = Circle2D::from_frame(
+        frame_2d(
+            [-15241.24087947851, 39167.255891371125],
+            [-0.8107946985940557, 0.5853306388117526],
+            [0.5853306388117526, 0.8107946985940558],
+        ),
+        972.4931216843196,
+    )
+    .unwrap();
+    let second = Circle2D::from_frame(
+        frame_2d(
+            [-15241.240856099868, 39167.255931452986],
+            [-0.8107946602924735, 0.5853306918667537],
+            [-0.5853306918667537, -0.8107946602924735],
+        ),
+        972.4932053338365,
+    )
+    .unwrap();
+    let first: TrimmedCurve2D =
+        TrimmedCurve2D::new(first.into(), -9.459802258367718, -5.296744102924481).unwrap();
+    let second: TrimmedCurve2D =
+        TrimmedCurve2D::new(second.into(), 2.9122596630298085, 9.195444970209394).unwrap();
+    let result = checked!(first, second, tolerance(1e-4));
+    assert!(answers(&result, -7.5, 1e-6), "{result:?}");
+}
+
+#[test]
+fn test_near_coincident_ellipses_overlap_across_the_second_ones_seam() {
+    // The second's range is a whole turn from 2.0292: the first's stretch
+    // from 0 to 2.0463 maps past 2π on it, not back to its range start.
+    let first = Ellipse::from_frame(
+        frame(
+            [-25.983534771734696, -8.160315985774384, 43.02212080266867],
+            [
+                -0.5404448809748384,
+                -0.8179400843831737,
+                0.19721396752598358,
+            ],
+            [
+                0.8326621873452816,
+                -0.48629247575405443,
+                0.26494020040447486,
+            ],
+            [-0.12080154135384084, 0.30739818864827306, 0.943882058957737],
+        ),
+        2.3406756984401857,
+        1.8828751379641182,
+    )
+    .unwrap();
+    let first: TrimmedCurve = TrimmedCurve::new(first.into(), 0.0, std::f64::consts::TAU).unwrap();
+    let second = Ellipse::from_frame(
+        frame(
+            [-25.983534735437264, -8.160315988143985, 43.022120699728895],
+            [
+                -0.5404449114342829,
+                -0.8179400522928716,
+                0.19721401714869222,
+            ],
+            [0.8326621669982995, -0.4862924849938586, 0.26494024739211286],
+            [
+                -0.12080154533153213,
+                0.30739825941867727,
+                0.9438820354005482,
+            ],
+        ),
+        2.3406756984401857,
+        1.8828750602277906,
+    )
+    .unwrap();
+    let second: TrimmedCurve =
+        TrimmedCurve::new(second.into(), 2.029199112164365, 8.312384419343951).unwrap();
+    let result = checked!(first, second, tolerance(1e-7));
+    assert!(answers(&result, 1.0, 0.0), "{result:?}");
+    assert!(answers(&result, 6.0, 0.0), "{result:?}");
 }

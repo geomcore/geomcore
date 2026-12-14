@@ -12,6 +12,7 @@
 
 use super::{CurveBasis, CurveTier};
 use crate::Tolerance;
+use crate::base::tier::operations::VectorOperations;
 use crate::math::parameter_range::{nearest_end, representative};
 use crate::operations::intersect::GenericCurveCurveHit;
 
@@ -161,4 +162,63 @@ pub(super) fn settled_hit<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P>>(
         }
     }
     within(best).then(|| found(inner, best))
+}
+
+/// How far past its range end, in its parameter, a closed curve's
+/// crossing is tested for shallowness, in radians. Curves that stay within
+/// confusion of each other over more than a tenth of a radian of a closed
+/// conic are near-coincident: those of one kind are read on their distance
+/// first (ADR 0060).
+const SHALLOW_TURN: f64 = 0.1;
+
+/// The sine of the largest angle a crossing may make and still be shallow:
+/// the curves stay within confusion of each other over 16 confusions about
+/// it. A steeper crossing past a range end is kept only within confusion
+/// of the end along the curve, as before.
+const SHALLOW_SINE: f64 = 0.125;
+
+/// Whether curves crossing at `first(found)`, `second(found_second)` past
+/// the given range ends (`None` for a curve inside its range) cross so
+/// shallowly that they may stay within confusion of each other back to
+/// those ends: the sine of their angle, at most [`SHALLOW_SINE`], times
+/// the farther excess, measured along the curves, is within confusion. A closed curve's crossing more
+/// than [`SHALLOW_TURN`] past its range is not; the tangents are read only
+/// for the others.
+#[inline(never)]
+pub(super) fn shallow_past_range<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P>>(
+    (first, found, first_range): (&A, f64, Option<(f64, f64)>),
+    (second, found_second, second_range): (&B, f64, Option<(f64, f64)>),
+    tol: Tolerance,
+) -> bool {
+    // How far `parameter` lies past the nearer end of `range`, round the
+    // period of a closed curve; `None` past [`SHALLOW_TURN`] on one.
+    let excess = |parameter: f64, range: Option<(f64, f64)>, period: Option<f64>| {
+        let Some((low, high)) = range else {
+            return Some(0.0);
+        };
+        match period {
+            Some(period) => {
+                let shifted = parameter - low;
+                let shifted = shifted - period * (shifted / period).floor();
+                let past = (shifted - (high - low)).min(period - shifted);
+                (past <= SHALLOW_TURN).then_some(past)
+            }
+            None => Some((low - parameter).max(parameter - high).max(0.0)),
+        }
+    };
+    let (Some(excess_first), Some(excess_second)) = (
+        excess(found, first_range, first.cycle_length()),
+        excess(found_second, second_range, second.cycle_length()),
+    ) else {
+        return false;
+    };
+    let (along, along_second) = (
+        first.first_derivative(found),
+        second.first_derivative(found_second),
+    );
+    let (speed, speed_second) = (along.magnitude(), along_second.magnitude());
+    let cosine = along.dot(along_second) / (speed * speed_second);
+    let sine = (1.0 - cosine * cosine).max(0.0).sqrt();
+    sine <= SHALLOW_SINE
+        && (excess_first * speed).max(excess_second * speed_second) * sine <= tol.confusion
 }
