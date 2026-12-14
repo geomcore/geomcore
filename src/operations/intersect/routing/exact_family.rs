@@ -44,7 +44,6 @@ use crate::operations::intersect::{
     TorusTorusIntersection,
 };
 use crate::{GenericLine, OcticCurve, Point, Point2D, QuarticCurve, Tolerance};
-use std::cell::Cell;
 
 // Surface–surface.
 
@@ -498,12 +497,7 @@ fn hit(parameter: f64, point: Point, multiplicity: u32) -> ConicSurfaceHit {
 
 /// The curve meets the surface at `hits`: those outside the curve's
 /// `range` dropped, the kept ones carrying their representative in it and
-/// their parameters on the surface, recovered from the point. A contact
-/// (multiplicity 2 or more) past a range end stands for roots merged at a
-/// critical point of the substituted equation, not where the curve comes
-/// nearest: the curve may cross or touch the surface inside the range
-/// next to it, and `contact_past_range` answers over the range instead
-/// (#525).
+/// their parameters on the surface, recovered from the point.
 #[inline]
 fn curve_surface_hits(
     hits: impl IntoIterator<Item = ConicSurfaceHit>,
@@ -511,21 +505,40 @@ fn curve_surface_hits(
     surface: &impl ParametricSurface,
     range: Option<(f64, f64)>,
     tol: Tolerance,
-    contact_past_range: impl FnOnce((f64, f64)) -> CurveSurfaceIntersection,
 ) -> CurveSurfaceIntersection {
-    let dropped_contact = Cell::new(false);
-    let hits = hits.into_iter().filter_map(|hit| {
-        let kept = curve_surface_hit(hit, curve, surface, range, tol);
-        if kept.is_none() && hit.multiplicity >= 2 {
-            dropped_contact.set(true);
-        }
-        kept
-    });
-    let result = CurveSurfaceIntersection::exact(hits, CurveSurfaceOverlapList::new());
-    match range {
-        Some(range) if dropped_contact.get() => contact_past_range(range),
-        _ => result,
-    }
+    let hits = hits
+        .into_iter()
+        .filter_map(|hit| curve_surface_hit(hit, curve, surface, range, tol));
+    CurveSurfaceIntersection::exact(hits, CurveSurfaceOverlapList::new())
+}
+
+/// The range when a contact among `hits`, `(parameter, multiplicity)`,
+/// lies past its ends. A contact (multiplicity 2 or more) stands for
+/// roots merged at a critical point of the substituted equation, not for
+/// where the curve comes nearest: the curve may cross or touch the surface
+/// inside the range next to it, which the range's stretches then read
+/// (#525). Crossings, the common case, are not looked at.
+#[inline]
+fn contact_past_range(
+    hits: impl IntoIterator<Item = (f64, u32)>,
+    curve: &impl ParametricCurve,
+    range: Option<(f64, f64)>,
+    tol: Tolerance,
+) -> Option<(f64, f64)> {
+    let range = range?;
+    hits.into_iter()
+        .any(|(parameter, multiplicity)| {
+            multiplicity >= 2
+                && in_range(
+                    parameter,
+                    range,
+                    curve.period(),
+                    |t| curve.derivative(t, 1).magnitude(),
+                    tol,
+                )
+                .is_none()
+        })
+        .then_some(range)
 }
 
 /// One hit of [`curve_surface_hits`]: `None` outside the curve's range.
@@ -601,13 +614,11 @@ impl LinePlaneIntersection {
         surface: &impl ParametricSurface,
         range: Option<(f64, f64)>,
         tol: Tolerance,
-        _contact_past_range: impl FnOnce((f64, f64)) -> CurveSurfaceIntersection,
+        _read_range: impl FnOnce((f64, f64)) -> CurveSurfaceIntersection,
     ) -> CurveSurfaceIntersection {
         match self {
             LinePlaneIntersection::Point(t, p) => {
-                curve_surface_hits([hit(t, p, 1)], line, surface, range, tol, |_| {
-                    curve_misses_surface()
-                })
+                curve_surface_hits([hit(t, p, 1)], line, surface, range, tol)
             }
             LinePlaneIntersection::Parallel => curve_misses_surface(),
             LinePlaneIntersection::Coincident => curve_on_surface(line, range),
@@ -623,33 +634,21 @@ impl LineQuadricIntersection {
         surface: &impl ParametricSurface,
         range: Option<(f64, f64)>,
         tol: Tolerance,
-        contact_past_range: impl FnOnce((f64, f64)) -> CurveSurfaceIntersection,
+        read_range: impl FnOnce((f64, f64)) -> CurveSurfaceIntersection,
     ) -> CurveSurfaceIntersection {
         match self {
-            LineQuadricIntersection::TwoPoints((t1, p1), (t2, p2)) => curve_surface_hits(
-                [hit(t1, p1, 1), hit(t2, p2, 1)],
-                line,
-                surface,
-                range,
-                tol,
-                contact_past_range,
-            ),
-            LineQuadricIntersection::OnePoint(t, p) => curve_surface_hits(
-                [hit(t, p, 1)],
-                line,
-                surface,
-                range,
-                tol,
-                contact_past_range,
-            ),
-            LineQuadricIntersection::Tangent(t, p) => curve_surface_hits(
-                [hit(t, p, 2)],
-                line,
-                surface,
-                range,
-                tol,
-                contact_past_range,
-            ),
+            LineQuadricIntersection::TwoPoints((t1, p1), (t2, p2)) => {
+                curve_surface_hits([hit(t1, p1, 1), hit(t2, p2, 1)], line, surface, range, tol)
+            }
+            LineQuadricIntersection::OnePoint(t, p) => {
+                curve_surface_hits([hit(t, p, 1)], line, surface, range, tol)
+            }
+            LineQuadricIntersection::Tangent(t, p) => {
+                match contact_past_range([(t, 2)], line, range, tol) {
+                    Some(range) => read_range(range),
+                    None => curve_surface_hits([hit(t, p, 2)], line, surface, range, tol),
+                }
+            }
             LineQuadricIntersection::Empty => curve_misses_surface(),
             LineQuadricIntersection::Coincident => curve_on_surface(line, range),
         }
@@ -664,18 +663,23 @@ impl LineTorusIntersection {
         surface: &impl ParametricSurface,
         range: Option<(f64, f64)>,
         tol: Tolerance,
-        contact_past_range: impl FnOnce((f64, f64)) -> CurveSurfaceIntersection,
+        read_range: impl FnOnce((f64, f64)) -> CurveSurfaceIntersection,
     ) -> CurveSurfaceIntersection {
         match self {
-            LineTorusIntersection::Hits(hits) => curve_surface_hits(
-                hits.into_iter()
-                    .map(|h| hit(h.line_parameter, h.point, h.multiplicity)),
-                line,
-                surface,
-                range,
-                tol,
-                contact_past_range,
-            ),
+            LineTorusIntersection::Hits(hits) => {
+                let contacts = hits.iter().map(|h| (h.line_parameter, h.multiplicity));
+                match contact_past_range(contacts, line, range, tol) {
+                    Some(range) => read_range(range),
+                    None => curve_surface_hits(
+                        hits.into_iter()
+                            .map(|h| hit(h.line_parameter, h.point, h.multiplicity)),
+                        line,
+                        surface,
+                        range,
+                        tol,
+                    ),
+                }
+            }
             LineTorusIntersection::Empty => curve_misses_surface(),
         }
     }
@@ -689,11 +693,15 @@ impl ConicSurfaceIntersection {
         surface: &impl ParametricSurface,
         range: Option<(f64, f64)>,
         tol: Tolerance,
-        contact_past_range: impl FnOnce((f64, f64)) -> CurveSurfaceIntersection,
+        read_range: impl FnOnce((f64, f64)) -> CurveSurfaceIntersection,
     ) -> CurveSurfaceIntersection {
         match self {
             ConicSurfaceIntersection::Hits(hits) => {
-                curve_surface_hits(hits, conic, surface, range, tol, contact_past_range)
+                let contacts = hits.iter().map(|h| (h.parameter, h.multiplicity));
+                match contact_past_range(contacts, conic, range, tol) {
+                    Some(range) => read_range(range),
+                    None => curve_surface_hits(hits, conic, surface, range, tol),
+                }
             }
             ConicSurfaceIntersection::Coincident => curve_on_surface(conic, range),
             ConicSurfaceIntersection::Empty => curve_misses_surface(),
