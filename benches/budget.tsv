@@ -39,8 +39,8 @@ conic_quadric	conic_quadric/hyperbola/cone	8954747
 conic_quadric	conic_quadric/hyperbola/cylinder	8841303
 conic_quadric	conic_quadric/hyperbola/plane	969830
 conic_quadric	conic_quadric/hyperbola/sphere	7931685
-conic_quadric	conic_quadric/parabola/cone	7847142
-conic_quadric	conic_quadric/parabola/cylinder	6747587
+conic_quadric	conic_quadric/parabola/cone	7963260
+conic_quadric	conic_quadric/parabola/cylinder	6858456
 conic_quadric	conic_quadric/parabola/plane	711862
 conic_quadric	conic_quadric/parabola/sphere	6618718
 curve_offset_2d	curve_offset_2d/bspline	566660
@@ -81,8 +81,8 @@ intersect_curve_curve	curve_curve_2d/extrema_circle_ellipse	19074979
 intersect_curve_curve	curve_curve_2d/intersect_arc_ellipse	710106
 intersect_curve_curve	curve_curve_2d/intersect_bspline_ellipse	11418943
 intersect_curve_curve	curve_curve_2d/intersect_bspline_line	3915573
-intersect_curve_curve	curve_curve_2d/intersect_circle_ellipse	651612
-intersect_curve_curve	curve_curve_2d/intersect_ellipse_ellipse	680664
+intersect_curve_curve	curve_curve_2d/intersect_circle_ellipse	658389
+intersect_curve_curve	curve_curve_2d/intersect_ellipse_ellipse	687622
 intersect_curve_curve	curve_curve_2d/intersect_ellipse_parabola	504922
 intersect_curve_curve	curve_curve_2d/intersect_hyperbola_ellipse	1562784
 intersect_curve_curve	curve_curve_2d/intersect_line_circle	37251
@@ -105,10 +105,10 @@ intersect_dispatch	intersect/cones_sharing_an_apex/elementary	8795403
 intersect_dispatch	intersect/cones_sharing_an_apex/erased	8897916
 intersect_dispatch	intersect/cones_sharing_an_apex/routed	8529895
 intersect_dispatch	intersect/cones_sharing_an_apex/typed	1400431
-intersect_dispatch	intersect/ellipse_ellipse/elementary	11929554
-intersect_dispatch	intersect/ellipse_ellipse/erased	12000211
-intersect_dispatch	intersect/ellipse_ellipse/routed	11888594
-intersect_dispatch	intersect/ellipse_ellipse/typed	11506866
+intersect_dispatch	intersect/ellipse_ellipse/elementary	12063269
+intersect_dispatch	intersect/ellipse_ellipse/erased	12133926
+intersect_dispatch	intersect/ellipse_ellipse/routed	12022309
+intersect_dispatch	intersect/ellipse_ellipse/typed	11640581
 intersect_dispatch	intersect/line_circle/elementary	854096
 intersect_dispatch	intersect/line_circle/erased	916561
 intersect_dispatch	intersect/line_circle/routed	804944
@@ -129,7 +129,7 @@ intersect_dispatch	intersect/torus_cone/elementary	4476210
 intersect_dispatch	intersect/torus_cone/erased	4557325
 intersect_dispatch	intersect/torus_cone/routed	4289837
 intersect_dispatch	intersect/torus_cone/typed	1270512
-intersect_dispatch	intersect_routed/circle_circle/exact	443702
+intersect_dispatch	intersect_routed/circle_circle/exact	455990
 intersect_dispatch	intersect_routed/circle_circle/routed	1628002
 intersect_dispatch	intersect_routed/circle_circle_2d/exact	80171
 intersect_dispatch	intersect_routed/circle_circle_2d/routed	1100464
@@ -224,7 +224,7 @@ patch_bounding_box	patch_bounding_box/sphere_tight_100	1488122
 patch_bounding_box	patch_bounding_box/torus_tight_100	1495671
 shape_fitting	shape_fitting/circle	71661
 shape_fitting	shape_fitting/circle_2d	17849
-shape_fitting	shape_fitting/cylinder	543996
+shape_fitting	shape_fitting/cylinder	582148
 shape_fitting	shape_fitting/plane	8488
 shape_fitting	shape_fitting/sphere	27140
 surface_extrema	curve_surface_extrema/bspline_curve_bspline_surface	67011096
