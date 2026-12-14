@@ -1,6 +1,6 @@
 //! Two conics of one kind that run within a few confusions of each other,
 //! restricted to parameter ranges: read by where they stay within
-//! `tol.confusion` of each other (ADR 0059).
+//! `tol.confusion` of each other (ADR 0060).
 //!
 //! The closed forms decide two conics the same curve when their origins,
 //! axes and sizes agree, each within its own tolerance. Their effects add

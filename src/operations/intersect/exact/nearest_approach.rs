@@ -1,5 +1,5 @@
 //! Where two curves in space come nearest about a pair of starting
-//! parameters (ADR 0059).
+//! parameters (ADR 0060).
 //!
 //! Two curves that do not lie in one plane meet only where each crosses
 //! the other's plane, so the closed forms read them there. Curves that

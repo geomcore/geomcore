@@ -70,7 +70,7 @@ and the text says so where it happens. For the current API, use the
 - [0052](0052-a-boundary-curve-lying-on-the-other-surface-is-one-whole-curve.md) — A boundary curve lying on the other surface is one whole curve
 - [0057](0057-a-contact-is-read-where-its-curve-stays-within-confusion.md) — A contact is read where its curve stays within confusion
 - [0058](0058-two-trimmed-curves-meet-where-they-stay-within-confusion.md) — Two trimmed curves meet where they stay within confusion
-- [0059](0059-conics-near-each-other-are-read-on-their-distance.md) — Conics near each other are read on their distance
+- [0060](0060-conics-near-each-other-are-read-on-their-distance.md) — Conics near each other are read on their distance
 
 ## Curves on surfaces
 

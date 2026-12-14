@@ -168,7 +168,7 @@ pub(super) fn settled_hit<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P>>(
 /// crossing is tested for shallowness, in radians. Curves that stay within
 /// confusion of each other over more than a tenth of a radian of a closed
 /// conic are near-coincident: those of one kind are read on their distance
-/// first (ADR 0059).
+/// first (ADR 0060).
 const SHALLOW_TURN: f64 = 0.1;
 
 /// Whether curves crossing at `first(found)`, `second(found_second)` past
