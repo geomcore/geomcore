@@ -135,7 +135,8 @@ where
         return None;
     }
     let (first_origin, second_origin) = (first.origin_in_space()?, second.origin_in_space()?);
-    if !(first_origin.distance(second_origin) <= NEAR * tol.confusion) {
+    let origins_apart = first_origin.distance(second_origin);
+    if origins_apart.is_nan() || origins_apart > NEAR * tol.confusion {
         return None;
     }
     let (first_carrier, second_carrier) = (first.carrier()?, second.carrier()?);
@@ -175,7 +176,7 @@ where
         (first_carrier, first_range, second_carrier)
     };
     let bound = distance_bound(along, along_range, other);
-    if !(bound <= NEAR * tol.confusion) {
+    if bound.is_nan() || bound > NEAR * tol.confusion {
         return None;
     }
     let read = |within_bound: bool| {
@@ -463,7 +464,7 @@ fn dip_within(gap: &impl Fn(f64) -> (f64, f64, bool), a: f64, b: f64) -> Option<
     let mut y = a + ratio * (b - a);
     let (mut at_x, mut at_y) = (gap(x).0, gap(y).0);
     for _ in 0..GOLDEN_STEPS {
-        if !(b - a > 0.0) || x <= a || y >= b {
+        if b - a <= 0.0 || (b - a).is_nan() || x <= a || y >= b {
             break;
         }
         if at_x < at_y {

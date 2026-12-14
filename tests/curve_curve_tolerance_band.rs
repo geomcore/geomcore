@@ -859,7 +859,7 @@ fn test_a_circle_crossing_an_ellipse_plane_far_from_it_meets_it_where_the_ellips
         0.023009665439041944,
     )
     .unwrap();
-    let first: TrimmedCurve = TrimmedCurve::new(first.into(), 0.0, 6.283185307179586).unwrap();
+    let first: TrimmedCurve = TrimmedCurve::new(first.into(), 0.0, std::f64::consts::TAU).unwrap();
     let second = Ellipse::from_frame(
         frame(
             [
@@ -1093,7 +1093,7 @@ fn test_near_coincident_ellipses_overlap_across_the_second_ones_seam() {
         1.8828751379641182,
     )
     .unwrap();
-    let first: TrimmedCurve = TrimmedCurve::new(first.into(), 0.0, 6.283185307179586).unwrap();
+    let first: TrimmedCurve = TrimmedCurve::new(first.into(), 0.0, std::f64::consts::TAU).unwrap();
     let second = Ellipse::from_frame(
         frame(
             [-25.983534735437264, -8.160315988143985, 43.022120699728895],

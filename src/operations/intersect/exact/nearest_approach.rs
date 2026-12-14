@@ -265,7 +265,7 @@ where
             }
             (along_first, along_second) = (first_speed, second_speed);
             determinant = along_first * along_second - coupling * coupling;
-            if !(determinant > 0.0) {
+            if determinant.is_nan() || determinant <= 0.0 {
                 break;
             }
         }
@@ -364,7 +364,7 @@ where
 {
     let length = ds.abs() * first.derivative(place.s, 1).magnitude()
         + dt.abs() * second.derivative(place.t, 1).magnitude();
-    if !(length > 0.0) {
+    if length.is_nan() || length <= 0.0 {
         return place;
     }
     let mut fraction = tol.confusion / length;
@@ -376,7 +376,7 @@ where
             second,
             place.t + fraction * dt,
         );
-        if !(next.squared < best.squared) {
+        if next.squared.is_nan() || next.squared >= best.squared {
             break;
         }
         best = next;
