@@ -79,10 +79,10 @@ pub(crate) trait BandSurface {
 
     /// The parameters, measured from `origin` along the unit `direction`,
     /// where the line meets the surfaces at `±distance`.
-    fn line_edges(&self, origin: Point, direction: Vector, distance: f64, tol: Tolerance) -> Edges;
+    fn line_edges(&self, origin: Point, direction: Vector, distance: f64) -> Edges;
 
     /// The parameters where `conic` meets the surfaces at `±distance`.
-    fn conic_edges<C: Conic>(&self, conic: &C, distance: f64, tol: Tolerance) -> Edges;
+    fn conic_edges<C: Conic>(&self, conic: &C, distance: f64) -> Edges;
 }
 
 impl<Q: Quadric> BandSurface for Q {
@@ -91,13 +91,7 @@ impl<Q: Quadric> BandSurface for Q {
         self.equation().signed_distance(p)
     }
 
-    fn line_edges(
-        &self,
-        origin: Point,
-        direction: Vector,
-        distance: f64,
-        _tol: Tolerance,
-    ) -> Edges {
+    fn line_edges(&self, origin: Point, direction: Vector, distance: f64) -> Edges {
         let mut edges = Edges::new();
         for &section in &self
             .equation()
@@ -110,7 +104,7 @@ impl<Q: Quadric> BandSurface for Q {
         edges
     }
 
-    fn conic_edges<C: Conic>(&self, conic: &C, distance: f64, _tol: Tolerance) -> Edges {
+    fn conic_edges<C: Conic>(&self, conic: &C, distance: f64) -> Edges {
         let frame = conic.frame();
         let (origin, x, y) = (
             frame.origin(),
@@ -151,13 +145,7 @@ impl BandSurface for Torus {
         (across - equation.major).hypot(height) - equation.minor
     }
 
-    fn line_edges(
-        &self,
-        origin: Point,
-        direction: Vector,
-        distance: f64,
-        _tol: Tolerance,
-    ) -> Edges {
+    fn line_edges(&self, origin: Point, direction: Vector, distance: f64) -> Edges {
         // Formed about the line's point nearest the centre, as the solver's.
         let equation = self.equation();
         let t0 = direction.dot(equation.center - origin);
@@ -172,7 +160,7 @@ impl BandSurface for Torus {
     }
 
     /// A circle's edges; a torus meets no other conic in closed form.
-    fn conic_edges<C: Conic>(&self, conic: &C, distance: f64, _tol: Tolerance) -> Edges {
+    fn conic_edges<C: Conic>(&self, conic: &C, distance: f64) -> Edges {
         let mut edges = Edges::new();
         let ConicShape::Ellipse { a, b } = conic.shape() else {
             return edges;
@@ -204,8 +192,7 @@ pub(crate) trait BandCurve: ParametricCurve {
 
     /// The parameters where the curve meets the surfaces at `±distance`
     /// from `surface`; a line's formed about its point at `near`.
-    fn edges<S: BandSurface>(&self, surface: &S, near: f64, distance: f64, tol: Tolerance)
-    -> Edges;
+    fn edges<S: BandSurface>(&self, surface: &S, near: f64, distance: f64) -> Edges;
 }
 
 impl BandCurve for Line {
@@ -214,16 +201,10 @@ impl BandCurve for Line {
         false
     }
 
-    fn edges<S: BandSurface>(
-        &self,
-        surface: &S,
-        near: f64,
-        distance: f64,
-        tol: Tolerance,
-    ) -> Edges {
+    fn edges<S: BandSurface>(&self, surface: &S, near: f64, distance: f64) -> Edges {
         let mut edges = Edges::new();
         let direction = self.direction().vector();
-        for &t in &surface.line_edges(self.point_at(near), direction, distance, tol) {
+        for &t in &surface.line_edges(self.point_at(near), direction, distance) {
             edges.push(near + t);
         }
         edges
@@ -236,14 +217,8 @@ impl<C: Conic> BandCurve for C {
         matches!(self.shape(), ConicShape::Ellipse { .. })
     }
 
-    fn edges<S: BandSurface>(
-        &self,
-        surface: &S,
-        _near: f64,
-        distance: f64,
-        tol: Tolerance,
-    ) -> Edges {
-        surface.conic_edges(self, distance, tol)
+    fn edges<S: BandSurface>(&self, surface: &S, _near: f64, distance: f64) -> Edges {
+        surface.conic_edges(self, distance)
     }
 }
 
@@ -298,11 +273,11 @@ pub(crate) fn read_stretches<C: BandCurve, S: BandSurface>(
     let at = |t: f64| surface.signed_distance(curve.point_at(t));
     match range {
         Some((low, high)) if !curve.closed() || high - low < TAU => {
-            let edges = curve.edges(surface, 0.5 * (low + high), band, tol);
+            let edges = curve.edges(surface, 0.5 * (low + high), band);
             read_range(curve, &at, &edges, (low, high), band)
         }
         _ => {
-            let edges = curve.edges(surface, 0.0, band, tol);
+            let edges = curve.edges(surface, 0.0, band);
             read_turn(curve, &at, &edges, band)
         }
     }

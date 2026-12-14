@@ -124,7 +124,12 @@ pub(crate) fn real_roots_touching(
         let Some(y) = poly.extremum(m, m - reach, m + reach) else {
             continue;
         };
-        if items[..n].iter().all(|it| (it.0 - y).abs() > poly.noise(y)) {
+        // Apart from every root by more than the rounding there; the
+        // crude bound of `within_band` spares the noise radius mostly.
+        if items[..n]
+            .iter()
+            .all(|it| !poly.within_band((it.0 - y).abs(), y, 0.0))
+        {
             items[n] = (y, if touches_at(y) { 2 } else { 0 });
             n += 1;
         }
