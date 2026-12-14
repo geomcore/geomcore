@@ -10,22 +10,24 @@ fn test_solve_quadratic_two_roots_ordered() {
 }
 
 #[test]
-fn test_solve_quadratic_tangent_band() {
+fn test_solve_quadratic_double_root_is_rounding_alone() {
     // Exact double root.
     assert_eq!(
         solve_quadratic(1.0, -4.0, 4.0, Tolerance::DEFAULT),
         QuadraticSolution::One(2.0)
     );
-    // Miss by sqrt(c) = 1e-7, i.e. exactly at tolerance: still grazing.
-    assert_eq!(
-        solve_quadratic(1.0, 0.0, 1e-14, Tolerance::DEFAULT),
-        QuadraticSolution::One(0.0)
-    );
-    // Miss by sqrt(c) = 3e-5, beyond tolerance: empty.
-    assert_eq!(
-        solve_quadratic(1.0, 0.0, 1e-9, Tolerance::DEFAULT),
-        QuadraticSolution::Empty
-    );
+    // A miss of 1e-7 is a miss: whether it is a contact is a distance,
+    // which the caller reads at the vertex (#542).
+    let miss = solve_quadratic(1.0, 0.0, 1e-14, Tolerance::DEFAULT);
+    assert_eq!(miss, QuadraticSolution::Empty);
+    assert_eq!(miss.touching_at(0.0, |_| true), QuadraticSolution::One(0.0));
+    assert_eq!(miss.touching_at(0.0, |_| false), QuadraticSolution::Empty);
+    // Two roots 2e-7 apart, beyond the rounding, stay two.
+    let QuadraticSolution::Two(low, high) = solve_quadratic(1.0, 0.0, -1e-14, Tolerance::DEFAULT)
+    else {
+        panic!("two roots");
+    };
+    assert!((low + 1e-7).abs() < 1e-20 && (high - 1e-7).abs() < 1e-20);
     // Clearly negative discriminant misses.
     assert_eq!(
         solve_quadratic(1.0, 0.0, 1.0, Tolerance::DEFAULT),

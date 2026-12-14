@@ -31,7 +31,7 @@ fn build(((o, x, y, radius), (co, cx, cy, cz, angle)): Case) -> (Circle, Cone) {
 }
 
 fn hits(circle: &Circle, cone: &Cone) -> Vec<ConicSurfaceHit> {
-    match super::super::intersect_conic_quadric(circle, cone, TOL) {
+    match crate::operations::intersect::intersect_conic_quadric(circle, cone, TOL) {
         ConicSurfaceIntersection::Hits(hits) => hits,
         other => panic!("expected hits, got {other:?}"),
     }
@@ -203,7 +203,7 @@ fn grade<C: Conic, Q: Quadric>(conic: &C, quadric: &Q, context: &str) {
     let values: Vec<f64> = (0..SAMPLES)
         .map(|k| at(TAU * k as f64 / SAMPLES as f64))
         .collect();
-    match super::super::intersect_conic_quadric(conic, quadric, TOL) {
+    match crate::operations::intersect::intersect_conic_quadric(conic, quadric, TOL) {
         ConicSurfaceIntersection::Coincident => {
             let worst = values.iter().fold(0f64, |m, v| m.max(v.abs()));
             assert!(

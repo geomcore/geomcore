@@ -21,6 +21,7 @@ pub(crate) mod conic_2d;
 pub(crate) mod contact;
 pub(crate) mod curve_curve;
 pub(crate) mod curve_surface;
+pub(crate) mod near_section;
 pub(crate) mod nearest_approach;
 pub(crate) mod quartic;
 pub(crate) mod surface_surface;

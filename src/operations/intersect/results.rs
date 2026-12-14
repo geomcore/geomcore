@@ -708,8 +708,10 @@ pub struct CurveSurfaceIntersection {
 impl CurveSurfaceIntersection {
     /// An exact, complete result; the hits are sorted by curve parameter.
     ///
-    /// It pushes the hits into the result itself.
-    #[inline]
+    /// It pushes the hits into the result itself, always inlined: left to
+    /// itself the compiler outlined it from the router's line–quadric path,
+    /// which then paid 4% for the call.
+    #[inline(always)]
     pub(crate) fn exact(
         hits: impl IntoIterator<Item = CurveSurfaceHit>,
         overlaps: CurveSurfaceOverlapList,

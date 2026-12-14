@@ -27,8 +27,8 @@ pub(crate) mod solve;
 pub(crate) mod trigonometric;
 
 pub(crate) use equation::{
-    QuadraticSolution, quadratic_centre, roots_with_tangency, solve_quadratic, solve_trig,
-    solve_trig_linear,
+    QuadraticSolution, quadratic_centre, quadratic_roots, roots_with_tangency, solve_quadratic,
+    solve_trig, solve_trig_linear,
 };
 pub(crate) use poly::{RealRoot, real_roots};
 pub(crate) use solve::{

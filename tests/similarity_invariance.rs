@@ -18,7 +18,8 @@ use std::fmt::Debug;
 use std::path::PathBuf;
 
 use common::samples::{
-    curves, curves_2d, parameters, surface_parameters, surfaces, tilted_frame, trimmed, trimmed_2d,
+    curves, curves_2d, near_tolerance_curve_pairs, near_tolerance_curve_surface_pairs, parameters,
+    surface_parameters, surfaces, tilted_frame, trimmed, trimmed_2d,
 };
 use geomcore::prelude::*;
 use geomcore::{
@@ -488,6 +489,74 @@ fn curve_surface_intersections_are_similarity_invariant() {
             curve_surface,
         ),
     );
+}
+
+/// [`curve_surface`] for a trimmed curve.
+fn trimmed_curve_surface(
+    a: &TrimmedCurve<Curve>,
+    b: &Surface,
+    tol: Tolerance,
+) -> (String, Vec<Point>) {
+    let result = a.intersect(b, tol);
+    let multiplicities: Vec<u32> = result.hits().iter().map(|hit| hit.multiplicity).collect();
+    let text = format!(
+        "{} {} hits={} multiplicities={multiplicities:?} overlaps={}",
+        method(result.method()),
+        completeness(result.completeness()),
+        result.hits().len(),
+        result.overlaps().len()
+    );
+    (text, result.hits().iter().map(|hit| hit.point).collect())
+}
+
+/// Each pair of [`near_tolerance_curve_surface_pairs`]: a curve lying
+/// along a surface within the tolerance, or passing within it of one,
+/// reads the same overlap or contact at every scale (#542): the two
+/// lying ones one overlap, the arc one touch.
+#[test]
+fn near_tolerance_curve_surface_intersections_are_similarity_invariant() {
+    let expected = [
+        "exact complete hits=0 multiplicities=[] overlaps=1",
+        "exact complete hits=0 multiplicities=[] overlaps=1",
+        "exact complete hits=1 multiplicities=[2] overlaps=0",
+    ];
+    let mut mismatches = Vec::new();
+    for ((curve, surface), expected) in near_tolerance_curve_surface_pairs().iter().zip(expected) {
+        assert_eq!(
+            trimmed_curve_surface(curve, surface, tolerance(1.0)).0,
+            expected
+        );
+        mismatches.extend(compare_pairs(
+            "near-tolerance-curve-surface",
+            std::slice::from_ref(curve),
+            std::slice::from_ref(surface),
+            false,
+            trimmed_curve_surface,
+        ));
+    }
+    report("near-tolerance-curve-surface", mismatches);
+}
+
+/// Each pair of [`near_tolerance_curve_pairs`]: two conics passing within
+/// the tolerance of each other read the same contact at every scale
+/// (#542).
+#[test]
+fn near_tolerance_curve_curve_intersections_are_similarity_invariant() {
+    let mut mismatches = Vec::new();
+    for (first, second) in near_tolerance_curve_pairs() {
+        assert_eq!(
+            curve_curve(&first, &second, tolerance(1.0)).0,
+            "exact complete hits=1 overlaps=0"
+        );
+        mismatches.extend(compare_pairs(
+            "near-tolerance-curve-curve",
+            &[first],
+            &[second],
+            false,
+            curve_curve,
+        ));
+    }
+    report("near-tolerance-curve-curve", mismatches);
 }
 
 /// Curves that meet the plane of [`tilted_frame`] at a shallow angle, in

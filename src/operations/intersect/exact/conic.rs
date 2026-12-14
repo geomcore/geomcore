@@ -21,12 +21,13 @@
 //! planes cross: the hits of one conic on the other's plane, kept when
 //! they lie on the other conic.
 
+use super::near_section::{NEAR, closed_reads_near, near_over_range, read_stretches};
 use super::nearest_approach::{NearestApproach, approaches_over_humps, nearest_approaches};
 use crate::Direction;
 use crate::geometry::curves::{ParametricCurve, PointExtrema};
 use crate::geometry::surfaces::ParametricSurface;
 use crate::math::numeric::{
-    QuadraticSolution, RealRoot, roots_with_tangency, solve_quadratic, solve_trig,
+    QuadraticSolution, RealRoot, quadratic_roots, roots_with_tangency, solve_quadratic, solve_trig,
     solve_trig_linear,
 };
 use crate::operations::intersect::implicit::{Implicit, QuadricEquation};
@@ -249,20 +250,18 @@ pub(crate) trait Quadric:
         None
     }
 
-    /// Whether the whole conic lies on the surface, for a conic that
-    /// [`near_section::closed_conic_near`] declined (a plane's test is
-    /// exact and goes first). Only an ellipse or a
-    /// circle can lie on a sphere or a cylinder, and one that reaches this
-    /// strays more than a few tolerances from the surface at a sample: by
-    /// default none does.
+    /// Whether the whole unbounded conic lies on the surface, for a conic
+    /// whose stretches are not read (a plane's test is exact and goes
+    /// first). Only an ellipse or a circle can lie on a sphere or a
+    /// cylinder, and those are read by their stretches: by default none
+    /// does.
     fn holds<C: Conic>(&self, _conic: &C, _tol: Tolerance) -> bool {
         false
     }
 
     /// Whether the circle or ellipse `conic` reads as within `distance`
-    /// of the surface all along, to send it to
-    /// [`near_section::closed_conic_near`]: by default at its five
-    /// samples.
+    /// of the surface all along, to read its stretches
+    /// ([`near_section`]): by default at its five samples.
     #[inline]
     fn reads_within<C: Conic>(&self, conic: &C, distance: f64) -> bool {
         let equation = self.equation();
@@ -344,8 +343,9 @@ impl Quadric for Cylinder {}
 impl Quadric for Cone {
     /// A cone holds the circles and ellipses that are its plane sections,
     /// and also parabolas and hyperbolas. A circle or an ellipse reaches
-    /// this only when [`near_section::closed_conic_near`] declined it, a sample more than a
-    /// few tolerances from the cone: it does not lie on it.
+    /// this only when its stretches were not read, a sample more than a
+    /// few tolerances from the cone: it does not lie on it. An unbounded
+    /// parabola or hyperbola lies on it when five samples do.
     // Left to the compiler, whether it is inlined into
     // `intersect_conic_quadric` turns on changes elsewhere in the crate:
     // 2% of a hyperbola against a cone, its points' `sinh` and `cosh`
@@ -432,11 +432,14 @@ pub(crate) fn intersect_conic_quadric<C: Conic, S: Quadric>(
     intersect_conic_quadric_in(conic, quadric, None, tol)
 }
 
-/// [`intersect_conic_quadric`] for the conic restricted to `range`. A
-/// closed conic lying within a few tolerances of the quadric reads its
-/// contacts over the range itself, each at its parameter in it (see
-/// [`near_section`]); every other answer is over the whole conic, its
-/// hits clipped to the range by the caller.
+/// [`intersect_conic_quadric`] for the conic restricted to `range`.
+///
+/// A conic within a few tolerances of the quadric is read by its
+/// stretches within the tolerance ([`near_section`]): over the range,
+/// each contact at its parameter in it, the range wholly within the
+/// tolerance an overlap; or, without a range, around a closed conic. Its
+/// samples are those of the range, or of the turn. Every other answer is
+/// over the whole conic, its hits clipped to the range by the caller.
 #[inline]
 pub(crate) fn intersect_conic_quadric_in<C: Conic, S: Quadric>(
     conic: &C,
@@ -450,11 +453,24 @@ pub(crate) fn intersect_conic_quadric_in<C: Conic, S: Quadric>(
     if S::LINEAR && quadric.holds(conic, tol) {
         return ConicSurfaceIntersection::Coincident;
     }
-    if let Some(near) = near_section::closed_conic_near(conic, quadric, range, tol) {
-        return near;
-    }
-    if !S::LINEAR && quadric.holds(conic, tol) {
-        return ConicSurfaceIntersection::Coincident;
+    match range {
+        Some(range) => {
+            if let Some(near) = near_over_range(conic, quadric, range, tol) {
+                return near;
+            }
+        }
+        None => {
+            if matches!(conic.shape(), ConicShape::Ellipse { .. })
+                && quadric.reads_within(conic, NEAR * tol.confusion)
+            {
+                return read_stretches(conic, quadric, None, tol);
+            }
+            // An unbounded conic has no stretch to read: its samples
+            // decide whether it lies on the quadric.
+            if !S::LINEAR && quadric.holds(conic, tol) {
+                return ConicSurfaceIntersection::Coincident;
+            }
+        }
     }
     let frame = conic.frame();
     let origin = frame.origin();
@@ -494,15 +510,37 @@ pub(crate) fn intersect_conic_quadric_in<C: Conic, S: Quadric>(
 /// `tan(t/2)`, at most four hits. The torus being bicircular, the other
 /// four points Bezout allows a circle and a quartic surface lie at the
 /// circular points at infinity. A circle on the torus (a tube, latitude or
-/// Villarceau circle) makes the equation vanish, which five samples on
-/// the torus decide, as for a quadric.
+/// Villarceau circle) makes the equation vanish: one within a few
+/// tolerances of the torus is read by its stretches within the tolerance,
+/// as a conic near a quadric is.
 pub(crate) fn intersect_circle_torus(
     circle: &Circle,
     torus: &Torus,
     tol: Tolerance,
 ) -> ConicSurfaceIntersection {
-    if conic_lies_on(circle, torus, CLOSED_CONIC_SAMPLES, tol) {
-        return ConicSurfaceIntersection::Coincident;
+    intersect_circle_torus_in(circle, torus, None, tol)
+}
+
+/// [`intersect_circle_torus`] for the circle restricted to `range`: a
+/// circle within a few tolerances of the torus, at five samples of the
+/// range or of the turn, is read by its stretches within the tolerance
+/// ([`near_section`]), as a conic against a quadric is.
+pub(crate) fn intersect_circle_torus_in(
+    circle: &Circle,
+    torus: &Torus,
+    range: Option<(f64, f64)>,
+    tol: Tolerance,
+) -> ConicSurfaceIntersection {
+    match range {
+        Some(range) => {
+            if let Some(near) = near_over_range(circle, torus, range, tol) {
+                return near;
+            }
+        }
+        None if closed_reads_near(circle, torus, tol) => {
+            return read_stretches(circle, torus, None, tol);
+        }
+        None => {}
     }
     let frame = circle.frame();
     let [a2, b2, c1, d1, e] = torus.equation().along_circle(
@@ -512,7 +550,7 @@ pub(crate) fn intersect_circle_torus(
         circle.radius(),
     );
     let touches = |t: f64| torus.contains(circle.point_at(t), tol);
-    let candidates = solve_trig(a2, b2, c1, d1, e, tol, touches);
+    let candidates = solve_trig(a2, b2, c1, d1, e, touches);
     let mut hits = verify_conic_hits(circle, torus, &candidates, tol);
     if hits.is_empty() {
         return ConicSurfaceIntersection::Empty;
@@ -880,6 +918,10 @@ conic_conic!(
 /// leaves a quadratic; `trig_scale(a, b)`, for a circle or ellipse of
 /// semi-axes `a` and `b`, says whether it leaves a first-order
 /// trigonometric equation and its scale.
+// Inlined into each solver, as it was before the stretch reader made
+// `intersect_conic_quadric_in` larger: outlined, a parabola against a
+// plane paid 6% for its call and the closure it takes.
+#[inline(always)]
 fn section_candidates<C: Conic>(
     conic: &C,
     section: ImplicitConic,
@@ -893,19 +935,31 @@ fn section_candidates<C: Conic>(
             let (a2, b2, c1, d1, e) = section.ellipse_substitute(a, b);
             match trig_scale(a, b) {
                 Some(scale) => solve_trig_linear(c1, d1, e, scale, tol),
-                None => solve_trig(a2, b2, c1, d1, e, tol, touches),
+                None => solve_trig(a2, b2, c1, d1, e, touches),
             }
         }
         ConicShape::Parabola { focal } => {
             let q = section.parabola_substitute(focal);
             if linear {
-                // The quadratic `q[2]*t² + q[1]*t + q[0]`.
+                // The quadratic `q[2]*t² + q[1]*t + q[0]`. Times `4f`, its
+                // leading coefficient is a direction's component, without
+                // unit, as `solve_quadratic` reads it, and the others
+                // lengths: the tolerances are read in its units instead
+                // (#542).
+                // `1 / 4f` as `parabola_substitute` forms it, so that the
+                // two share one division.
+                let per_length = 1.0 / (4.0 * focal);
+                let tol = Tolerance {
+                    angular: tol.angular * per_length,
+                    confusion: tol.confusion * per_length,
+                    ..tol
+                };
                 let vertex = -q[1] / (2.0 * q[2]);
                 quadratic_candidates(
                     solve_quadratic(q[2], q[1], q[0], tol).touching_at(vertex, touches),
                 )
             } else {
-                root_candidates(&roots_with_tangency(&q, tol, touches))
+                root_candidates(&roots_with_tangency(&q, touches))
             }
         }
         ConicShape::Hyperbola { a, b } => {
@@ -913,13 +967,19 @@ fn section_candidates<C: Conic>(
             let touches_u = |u: f64| u > 0.0 && touches(u.ln());
             let u_roots = if linear {
                 // `q[0]` and `q[4]` vanish: the quadratic
-                // `(q[3]*u² + q[2]*u + q[1]) / 2`.
+                // `(q[3]*u² + q[2]*u + q[1]) / 2` in `u = eᵗ`, whose
+                // coefficients are lengths: its leading one is read against
+                // the angular tolerance times the hyperbola's size (#542).
                 let (qa, qb, qc) = (q[3] / 2.0, q[2] / 2.0, q[1] / 2.0);
+                let tol = Tolerance {
+                    angular: tol.angular * (a + b),
+                    ..tol
+                };
                 quadratic_candidates(
                     solve_quadratic(qa, qb, qc, tol).touching_at(-qb / (2.0 * qa), touches_u),
                 )
             } else {
-                root_candidates(&roots_with_tangency(&q, tol, touches_u))
+                root_candidates(&roots_with_tangency(&q, touches_u))
             };
             let mut candidates = Candidates::new();
             for &(u, multiplicity) in u_roots.iter().filter(|&&(u, _)| u > 0.0) {
@@ -928,6 +988,60 @@ fn section_candidates<C: Conic>(
             candidates
         }
     }
+}
+
+/// The parameters where `conic` meets the curve `section` of a surface,
+/// with no classification by a tolerance: the band edges of
+/// [`near_section`], where roots apart by rounding alone only split a
+/// stretch, and a root far along a conic nearly in a plane must not be
+/// dropped by a fallback to the linear equation.
+pub(super) fn section_edges<C: Conic>(
+    conic: &C,
+    section: ImplicitConic,
+    linear: bool,
+) -> InlineList<f64, 4> {
+    let mut edges = InlineList::new();
+    match conic.shape() {
+        ConicShape::Ellipse { a, b } => {
+            // The full trigonometric solve: the first-order one of a
+            // circle on a sphere reads equations this flat as no
+            // equation at all.
+            let (a2, b2, c1, d1, e) = section.ellipse_substitute(a, b);
+            for &(t, _) in &solve_trig(a2, b2, c1, d1, e, |_| false) {
+                edges.push(t);
+            }
+        }
+        ConicShape::Parabola { focal } => {
+            let q = section.parabola_substitute(focal);
+            if linear {
+                for &t in &quadratic_roots(q[2], q[1], q[0]) {
+                    edges.push(t);
+                }
+            } else {
+                for root in &roots_with_tangency(&q, |_| false) {
+                    edges.push(root.value);
+                }
+            }
+        }
+        ConicShape::Hyperbola { a, b } => {
+            let q = section.hyperbola_substitute(a, b);
+            let mut push = |u: f64| {
+                if u > 0.0 {
+                    edges.push(u.ln());
+                }
+            };
+            if linear {
+                for &u in &quadratic_roots(q[3], q[2], q[1]) {
+                    push(u);
+                }
+            } else {
+                for root in &roots_with_tangency(&q, |_| false) {
+                    push(root.value);
+                }
+            }
+        }
+    }
+    edges
 }
 
 /// Hit candidates: `(parameter, multiplicity)`, at most four.
@@ -990,7 +1104,7 @@ where
 /// to decide whether the whole curve lies on a quadric, or a circle on a
 /// torus (see
 /// [`conic_lies_on`]).
-const CLOSED_CONIC_SAMPLES: [f64; 5] = [
+pub(super) const CLOSED_CONIC_SAMPLES: [f64; 5] = [
     0.0,
     0.4 * std::f64::consts::PI,
     0.8 * std::f64::consts::PI,
@@ -1114,8 +1228,6 @@ pub(crate) struct PlacedConic {
     /// or a hyperbola.
     pub extent: f64,
 }
-
-mod near_section;
 
 #[cfg(test)]
 mod tests;
