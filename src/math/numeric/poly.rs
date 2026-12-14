@@ -24,6 +24,10 @@ use crate::InlineList;
 /// Safety factor on the rounding-noise radius of a multiple root.
 const NOISE_FACTOR: f64 = 4.0;
 
+/// The last Newton step a critical point may take, in the scaled variable
+/// whose roots all lie within 2 of zero, to count as converged.
+const EXTREMUM_STEP: f64 = 1e-7;
+
 /// A real root with its multiplicity (clustered near-coincidences add up).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct RealRoot {
@@ -71,18 +75,22 @@ pub(crate) fn real_roots(coeffs: &[f64], tol: f64) -> Vec<RealRoot> {
 /// a complex pair is a double root and neighbouring roots merge (a whole
 /// chain of them when several neighbours touch, at its midpoint), with
 /// their multiplicities summed.
+///
+/// Only `touches` merges roots apart by more than their rounding: the
+/// clustering band is the rounding-noise radius alone. A band in the
+/// units of `x` would mix units wherever `x` is not a length (an angle's
+/// half-tangent, `eᵗ` on a hyperbola) and would change the answer with
+/// the model's size (ADR 0051).
 pub(crate) fn real_roots_touching(
     coeffs: &[f64],
-    tol: f64,
     touches: impl Fn(f64) -> bool,
 ) -> InlineList<RealRoot, 4> {
     let mut out = InlineList::new();
-    let Some((poly, cands, pairs)) = Scaled::solve(coeffs, tol) else {
+    let Some((poly, cands, pairs)) = Scaled::solve(coeffs, 0.0) else {
         return out;
     };
-    let tol = tol.max(0.0);
     let touches_at = |y: f64| poly.unscaled(y, 1).is_some_and(|r| touches(r.value));
-    let roots = poly.finish(cands, tol);
+    let roots = poly.finish(cands, 0.0);
     // Roots, and complex pairs as either a touching double root at their
     // critical point or a separator (`mult == 0`), in increasing order.
     let mut items = [(0.0, 0u32); 4];
@@ -101,17 +109,22 @@ pub(crate) fn real_roots_touching(
         order = [1, 0];
     }
     for &k in &order[..pairs.len] {
-        let m = pairs.centre[k];
+        let (m, half) = (pairs.centre[k], pairs.half[k]);
+        // Roots on both sides of a pair, nearer than its half-width, hold
+        // the critical point between them (Rolle): the pair is too wide to
+        // have one of its own there, and the roots' link finds it.
+        let below = items[..n].iter().any(|it| it.0 < m && m - it.0 < half);
+        let above = items[..n].iter().any(|it| it.0 > m && it.0 - m < half);
+        if below && above {
+            continue;
+        }
         let reach = items[..n]
             .iter()
-            .fold(pairs.half[k], |r, it| r.min(0.5 * (it.0 - m).abs()));
-        let Some(y) = poly.extremum(m, m - reach, m + reach, tol) else {
+            .fold(half, |r, it| r.min(0.5 * (it.0 - m).abs()));
+        let Some(y) = poly.extremum(m, m - reach, m + reach) else {
             continue;
         };
-        if items[..n]
-            .iter()
-            .all(|it| (it.0 - y).abs() > tol * (poly.unit + y.abs()))
-        {
+        if items[..n].iter().all(|it| (it.0 - y).abs() > poly.noise(y)) {
             items[n] = (y, if touches_at(y) { 2 } else { 0 });
             n += 1;
         }
@@ -135,7 +148,7 @@ pub(crate) fn real_roots_touching(
         while k + 1 < n && items[k + 1].1 > 0 {
             let (lo, hi) = (items[k].0, items[k + 1].0);
             let link = poly
-                .extremum(0.5 * (lo + hi), lo, hi, tol)
+                .extremum(0.5 * (lo + hi), lo, hi)
                 .filter(|&y| lo < y && y < hi && touches_at(y));
             let Some(y) = link else {
                 break;
@@ -377,11 +390,14 @@ impl Scaled {
     }
 
     /// [`Scaled::critical_point`] when Newton converges there, its last
-    /// step within the band; `None` when `[lo, hi]` holds no extremum.
-    fn extremum(&self, y: f64, lo: f64, hi: f64, tol: f64) -> Option<f64> {
+    /// step within [`EXTREMUM_STEP`]; `None` when `[lo, hi]` holds no
+    /// extremum. The test reads the scaled variable only, whose roots are
+    /// bounded by 2 whatever the units of `x`, so it does not change with
+    /// them.
+    fn extremum(&self, y: f64, lo: f64, hi: f64) -> Option<f64> {
         let y = self.critical_point(y, lo, hi);
         let (d1, d2) = derivs12(&self.f, self.d, y);
-        (d1.abs() <= tol * (self.unit + y.abs()) * d2.abs()).then_some(y)
+        (d1.abs() <= EXTREMUM_STEP * d2.abs()).then_some(y)
     }
 
     /// Newton-polish a simple root on `f`, never stepping beyond a quarter

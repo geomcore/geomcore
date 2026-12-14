@@ -407,12 +407,8 @@ fn points_at(equation: &Equation, u: f64, alone: &[[f64; 2]]) -> InlineList<f64,
 /// in `(−π, π]`, a double one twice.
 fn roots_at(equation: &Equation, u: f64) -> InlineList<f64, 4> {
     let [e, c1, d1, a2, b2] = equation.along_v(u);
-    let exact = Tolerance {
-        confusion: 0.0,
-        ..Tolerance::DEFAULT
-    };
     let mut out = InlineList::new();
-    for (v, multiplicity) in &solve_trig(a2, b2, c1, d1, e, exact, |_| false) {
+    for (v, multiplicity) in &solve_trig(a2, b2, c1, d1, e, |_| false) {
         for _ in 0..*multiplicity {
             if out.len() < 4 {
                 out.push(*v);
@@ -426,11 +422,7 @@ fn roots_at(equation: &Equation, u: f64) -> InlineList<f64, 4> {
 /// surface.
 fn roots_along(equation: &Equation, v: f64) -> InlineList<(f64, u32), 4> {
     let [e, c1, d1, a2, b2] = equation.along_u(v);
-    let exact = Tolerance {
-        confusion: 0.0,
-        ..Tolerance::DEFAULT
-    };
-    solve_trig(a2, b2, c1, d1, e, exact, |_| false)
+    solve_trig(a2, b2, c1, d1, e, |_| false)
 }
 
 /// `values` sorted around the circle from `cut`.

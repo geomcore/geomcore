@@ -20,6 +20,7 @@
 //! listed in its family's `solved` entry, or a solver over kinds listed in
 //! the [`SurfaceKind`] pair match, as the plane cuts of `swept_plane` are.
 
+use super::exact_family::stretches_family;
 use super::swept_plane::{Swept, SweptSide, swept_plane_intersection};
 use crate::Tolerance;
 use crate::geometry::curves::{
@@ -27,9 +28,10 @@ use crate::geometry::curves::{
     Line, Line2D, Parabola, Parabola2D, ParametricCurve,
 };
 use crate::geometry::surfaces::{Cone, Cylinder, ElementarySurface, Plane, Sphere, Torus};
+use crate::operations::intersect::exact::near_section::near_over_range;
 use crate::operations::intersect::{
     CurveCurveIntersection, CurveCurveIntersection2D, CurveSurfaceIntersection, IntersectExact,
-    SurfaceSurfaceIntersection, intersect_conic_quadric_in,
+    SurfaceSurfaceIntersection, intersect_circle_torus_in, intersect_conic_quadric_in,
 };
 
 /// The parameter ranges restricting the two operands of a pair, `None`
@@ -346,17 +348,21 @@ fn plane_and_swept<'a>(
     }
 }
 
-// Curve–surface: a line or a circle with every elementary surface, a conic
-// with every quadric, each through its typed solver.
+// Curve–surface: a line with every elementary surface, a conic with every
+// quadric and a circle with a torus, each through its typed solver. On a
+// curve restricted to a range, one within a few tolerances of the surface
+// at samples of the range is read by its stretches within the tolerance,
+// and so is one whose solver put a contact past a range end (#525).
 
 /// Implements [`ExactFamily`] for each pair of a concrete curve and a
-/// concrete surface the table lists (`solved`) through its typed solver,
-/// and for each pair of concrete elementary types it leaves out
-/// (`unlisted`) through the numeric search: a typed operand needs an
-/// answer for every typed partner.
+/// concrete surface the table lists, through its typed solver (`lines`)
+/// or the conic's solver over the range (`conics`), and for each pair of
+/// concrete elementary types it leaves out (`unlisted`) through the
+/// numeric search: a typed operand needs an answer for every typed
+/// partner.
 macro_rules! curve_surface {
-    (solved: $($curve:ty => [$($surface:ty),*]),*) => {$($(
-        impl ExactFamily<$surface> for $curve {
+    (lines: $($surface:ty),*) => {$(
+        impl ExactFamily<$surface> for Line {
             type Family = CurveSurfaceIntersection;
 
             #[inline]
@@ -367,17 +373,27 @@ macro_rules! curve_surface {
                 tol: Tolerance,
                 _numeric_search: impl FnOnce() -> CurveSurfaceIntersection,
             ) -> CurveSurfaceIntersection {
-                self.intersect_exact(surface, tol).into_family(self, surface, range, tol)
+                if let Some(range) = range
+                    && let Some(near) = near_over_range(self, surface, range, tol)
+                {
+                    return near.into_family(self, surface, Some(range), tol, |range| {
+                        stretches_family(self, surface, range, tol)
+                    });
+                }
+                self.intersect_exact(surface, tol)
+                    .into_family(self, surface, range, tol, |range| {
+                        stretches_family(self, surface, range, tol)
+                    })
             }
         }
-    )*)*};
-    (near_sections: $($curve:ty => [$($surface:ty),*]),*) => {$($(
+    )*};
+    (conics: $($curve:ty => [$($surface:ty),*] by $solver:ident),*) => {$($(
         impl ExactFamily<$surface> for $curve {
             type Family = CurveSurfaceIntersection;
 
-            /// Solved over the range: a closed conic within a few
-            /// tolerances of the surface reads its contacts over the range
-            /// itself, at the parameters they were found at (#516).
+            /// Solved over the range: a conic within a few tolerances of
+            /// the surface reads its contacts over the range itself, at the
+            /// parameters they were found at (#516).
             #[inline]
             fn exact_family(
                 &self,
@@ -386,8 +402,9 @@ macro_rules! curve_surface {
                 tol: Tolerance,
                 _numeric_search: impl FnOnce() -> CurveSurfaceIntersection,
             ) -> CurveSurfaceIntersection {
-                intersect_conic_quadric_in(self, surface, range, tol)
-                    .into_family(self, surface, range, tol)
+                $solver(self, surface, range, tol).into_family(self, surface, range, tol, |range| {
+                    stretches_family(self, surface, range, tol)
+                })
             }
         }
     )*)*};
@@ -413,19 +430,15 @@ macro_rules! curve_surface {
     )*};
 }
 
-curve_surface!(
-    solved:
-    Line => [Plane, Cylinder, Cone, Sphere, Torus],
-    Circle => [Plane, Torus],
-    Ellipse => [Plane],
-    Parabola => [Plane, Cylinder, Cone, Sphere],
-    Hyperbola => [Plane, Cylinder, Cone, Sphere]
-);
+curve_surface!(lines: Plane, Cylinder, Cone, Sphere, Torus);
 
 curve_surface!(
-    near_sections:
-    Circle => [Cylinder, Cone, Sphere],
-    Ellipse => [Cylinder, Cone, Sphere]
+    conics:
+    Circle => [Plane, Cylinder, Cone, Sphere] by intersect_conic_quadric_in,
+    Circle => [Torus] by intersect_circle_torus_in,
+    Ellipse => [Plane, Cylinder, Cone, Sphere] by intersect_conic_quadric_in,
+    Parabola => [Plane, Cylinder, Cone, Sphere] by intersect_conic_quadric_in,
+    Hyperbola => [Plane, Cylinder, Cone, Sphere] by intersect_conic_quadric_in
 );
 
 curve_surface!(
