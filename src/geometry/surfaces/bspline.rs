@@ -2310,9 +2310,15 @@ impl PartialOrd for Subpatch {
 }
 
 impl Ord for Subpatch {
-    /// Reversed, so a [`BinaryHeap`] pops the lowest key first.
+    /// Reversed, so a [`BinaryHeap`] pops the lowest key first, and of
+    /// equal keys the lowest bound: the subpatches around a collapsed row
+    /// of poles, as at a cone's apex, all share that point as their closest
+    /// control point (#534).
     fn cmp(&self, other: &Self) -> Ordering {
-        other.key.total_cmp(&self.key)
+        other
+            .key
+            .total_cmp(&self.key)
+            .then_with(|| other.lower.total_cmp(&self.lower))
     }
 }
 
@@ -2459,7 +2465,14 @@ impl<'a> PatchSearch<'a> {
                 Verdict::Unknown(along_u) => {
                     if node.depth < MAX_DEPTH && splits < self.budget {
                         splits += 1;
-                        if self.h == 4 && node.depth + 1 < MAX_DEPTH {
+                        // A boundary curve's net is collapsed onto it:
+                        // only its free direction may be split, or its
+                        // corners would be read at the halved rectangle's
+                        // inner bound (#535).
+                        if self.h == 4
+                            && node.depth + 1 < MAX_DEPTH
+                            && node.boundary_curve.is_none()
+                        {
                             self.split_in_four(&node, along_u);
                         } else {
                             self.split(&node, along_u);
