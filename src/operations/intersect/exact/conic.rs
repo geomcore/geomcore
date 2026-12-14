@@ -937,13 +937,22 @@ fn section_candidates<C: Conic>(
         ConicShape::Parabola { focal } => {
             let q = section.parabola_substitute(focal);
             if linear {
-                // The quadratic `q[2]*t² + q[1]*t + q[0]` times `4f`: its
-                // leading coefficient is then a direction's component,
-                // without unit, as `solve_quadratic` reads it (#542).
-                let scale = 4.0 * focal;
-                let (qa, qb, qc) = (q[2] * scale, q[1] * scale, q[0] * scale);
+                // The quadratic `q[2]*t² + q[1]*t + q[0]`. Times `4f`, its
+                // leading coefficient is a direction's component, without
+                // unit, as `solve_quadratic` reads it, and the others
+                // lengths: the tolerances are read in its units instead
+                // (#542).
+                // `1 / 4f` as `parabola_substitute` forms it, so that the
+                // two share one division.
+                let per_length = 1.0 / (4.0 * focal);
+                let tol = Tolerance {
+                    angular: tol.angular * per_length,
+                    confusion: tol.confusion * per_length,
+                    ..tol
+                };
+                let vertex = -q[1] / (2.0 * q[2]);
                 quadratic_candidates(
-                    solve_quadratic(qa, qb, qc, tol).touching_at(-qb / (2.0 * qa), touches),
+                    solve_quadratic(q[2], q[1], q[0], tol).touching_at(vertex, touches),
                 )
             } else {
                 root_candidates(&roots_with_tangency(&q, touches))
@@ -954,14 +963,12 @@ fn section_candidates<C: Conic>(
             let touches_u = |u: f64| u > 0.0 && touches(u.ln());
             let u_roots = if linear {
                 // `q[0]` and `q[4]` vanish: the quadratic
-                // `q[3]*u² + q[2]*u + q[1]` in `u = eᵗ`, its coefficients
-                // lengths. Over `2 hypot(a, b)` they have no unit, nor
-                // has `u`, and the tolerance is read in the same units
-                // (#542).
-                let reach = 2.0 * a.hypot(b);
-                let (qa, qb, qc) = (q[3] / reach, q[2] / reach, q[1] / reach);
+                // `(q[3]*u² + q[2]*u + q[1]) / 2` in `u = eᵗ`, whose
+                // coefficients are lengths: its leading one is read against
+                // the angular tolerance times the hyperbola's size (#542).
+                let (qa, qb, qc) = (q[3] / 2.0, q[2] / 2.0, q[1] / 2.0);
                 let tol = Tolerance {
-                    confusion: tol.confusion / reach,
+                    angular: tol.angular * (a + b),
                     ..tol
                 };
                 quadratic_candidates(
