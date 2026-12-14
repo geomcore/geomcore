@@ -13,7 +13,7 @@ use crate::bounding_box::tight_patch_box;
 use crate::geometry::curves::RangeOperations;
 use crate::geometry::surfaces::{
     BSplineSurface, BezierSurface, Cone, Curve3DToUvError, Cylinder, ElementarySurface,
-    ExtrusionSurface, ParametricSurface, Plane, RevolutionSurface, Sphere, Surface,
+    ExtrusionSurface, OffsetSurface, ParametricSurface, Plane, RevolutionSurface, Sphere, Surface,
     SurfaceCurvatures, Torus, UvCurveTo3DError, elementary_surface_dispatch, surface_dispatch,
     surface_variants,
 };
@@ -587,6 +587,7 @@ length_parameters! {
     RevolutionSurface => |surface| (false, surface.profile().parameter_is_length()),
     BSplineSurface => |_| (false, false),
     BezierSurface => |_| (false, false),
+    OffsetSurface => |surface| surface.basis().length_parameters(),
     Surface => |surface| surface_dispatch!(surface, s => s.length_parameters()),
     ElementarySurface => |surface| elementary_surface_dispatch!(surface, s => s.length_parameters()),
 }

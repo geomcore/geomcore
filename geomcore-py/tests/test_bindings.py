@@ -953,8 +953,10 @@ def test_eval_derivative_rejects_unsupported_orders():
     assert cylinder.derivative(0.0, 0.0, 2, 1).components() == (0.0, 0.0, 0.0)
     saddle = BezierSurface(1, 1, [[Point(0, 0, 0), Point(0, 1, 0)], [Point(1, 0, 0), Point(1, 1, 1)]])
     for du, dv in [(3, 0), (2, 1)]:
-        with pytest.raises(ValueError, match="<= 2"):
-            saddle.derivative(0.5, 0.5, du, dv)
+        assert saddle.derivative(0.5, 0.5, du, dv).components() == (0.0, 0.0, 0.0)
+    offset = saddle.offset(0.1)
+    with pytest.raises(ValueError, match="<= 2"):
+        offset.derivative(0.5, 0.5, 2, 1)
 
 
 def test_conic_projection_of_non_finite_point_is_nan():

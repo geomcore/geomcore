@@ -124,7 +124,14 @@ fn every_line_along_u_or_v_gives_its_iso_curve_kind() {
         ("Bézier surface", "Bezier", "Bezier"),
         ("rational Bézier surface", "Bezier", "Bezier"),
     ];
-    let surfaces = surfaces();
+    // An offset surface's iso curves are none of the crate's curves.
+    let (offsets, surfaces): (Vec<Surface>, Vec<Surface>) = surfaces()
+        .into_iter()
+        .partition(|surface| matches!(surface, Surface::Offset(_)));
+    for offset in &offsets {
+        let line = axis_line(0.3, 0.0, true, 1.0);
+        assert!(outcome(line, offset).is_err(), "{offset:?}");
+    }
     assert_eq!(surfaces.len(), expected.len());
     for (surface, (name, along_v, along_u)) in surfaces.iter().zip(expected) {
         for sign in [1.0, -1.0] {

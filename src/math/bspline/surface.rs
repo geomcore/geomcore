@@ -247,6 +247,93 @@ pub(crate) fn surface_derivatives_sided<const ORDER: usize>(
     surface_derivatives_from::<ORDER>(u_knots, v_knots, poles, u, v, Some(u_side), Some(v_side))
 }
 
+/// The partial derivative `∂ᵈᵘ⁺ᵈᵛS / ∂uᵈᵘ ∂vᵈᵛ` at `(u, v)`, of any
+/// order: the general path above the second order, which
+/// [`surface_derivatives`] stops at.
+///
+/// The basis derivatives above a direction's degree vanish, so a
+/// non-rational surface's derivative is zero there. A rational surface
+/// keeps every order through the quotient rule on the homogeneous sums
+/// `A⁽ᵏˡ⁾` and their weights `w⁽ᵏˡ⁾` (The NURBS Book, A4.4):
+/// `S⁽ᵏˡ⁾ = (A⁽ᵏˡ⁾ − Σⱼ C(l, j) w⁽⁰ʲ⁾ S⁽ᵏ,ˡ⁻ʲ⁾ − Σᵢ C(k, i) w⁽ⁱ⁰⁾ S⁽ᵏ⁻ⁱ,ˡ⁾
+/// − Σᵢ C(k, i) Σⱼ C(l, j) w⁽ⁱʲ⁾ S⁽ᵏ⁻ⁱ,ˡ⁻ʲ⁾) / w`, `i` and `j` from 1.
+pub(crate) fn surface_derivative_of_order(
+    u_knots: &KnotVector,
+    v_knots: &KnotVector,
+    poles: Poles,
+    u: f64,
+    v: f64,
+    du: usize,
+    dv: usize,
+) -> Vector {
+    /// The first pole a direction's basis weights at `t`, and its basis
+    /// functions' derivatives up to `order` (those above the degree left
+    /// out, as they vanish).
+    fn basis(knots: &KnotVector, t: f64, order: usize) -> (usize, Vec<[f64; curve::LARGE]>) {
+        let mut left = [0.0f64; curve::LARGE];
+        let mut right = [0.0f64; curve::LARGE];
+        let first = knots.span_knots(t, &mut left, &mut right);
+        let mut ders = vec![[0.0f64; curve::LARGE]; order.min(knots.degree()) + 1];
+        curve::basis_derivatives(knots.degree(), &left, &right, &mut ders);
+        (first, ders)
+    }
+    let (first_u, u_ders) = basis(u_knots, u, du);
+    let (first_v, v_ders) = basis(v_knots, v, dv);
+    let n_v = v_knots.pole_count();
+    // `sums[k][l]`: the homogeneous derivative of order `(k, l)`, zero
+    // above either degree.
+    let mut sums = vec![vec![[0.0f64; 4]; dv + 1]; du + 1];
+    for (k, u_row) in u_ders.iter().enumerate() {
+        for (l, v_row) in v_ders.iter().enumerate() {
+            let sum = &mut sums[k][l];
+            for (i, nu) in u_row.iter().enumerate().take(u_knots.degree() + 1) {
+                let row = u_knots.pole_index(first_u, i) * n_v;
+                for (j, nv) in v_row.iter().enumerate().take(v_knots.degree() + 1) {
+                    let index = row + v_knots.pole_index(first_v, j);
+                    let p = poles.points[index];
+                    let weight = poles.weights.map_or(1.0, |weights| weights[index]);
+                    let b = nu * nv * weight;
+                    sum[0] += b * p.x;
+                    sum[1] += b * p.y;
+                    sum[2] += b * p.z;
+                    sum[3] += b;
+                }
+            }
+        }
+    }
+    let homogeneous = |k: usize, l: usize| {
+        let s = sums[k][l];
+        Vector::new(s[0], s[1], s[2])
+    };
+    if poles.weights.is_none() {
+        return homogeneous(du, dv);
+    }
+    let weight = |k: usize, l: usize| sums[k][l][3];
+    let binomial = |n: usize, k: usize| {
+        (1..=k).fold(1.0, |product, i| product * (n + 1 - i) as f64 / i as f64)
+    };
+    let inverse = 1.0 / weight(0, 0);
+    let mut derivatives = vec![vec![Vector::ZERO; dv + 1]; du + 1];
+    for k in 0..=du {
+        for l in 0..=dv {
+            let mut value = homogeneous(k, l);
+            for j in 1..=l {
+                value = value - derivatives[k][l - j] * (binomial(l, j) * weight(0, j));
+            }
+            for i in 1..=k {
+                value = value - derivatives[k - i][l] * (binomial(k, i) * weight(i, 0));
+                let mut mixed = Vector::ZERO;
+                for j in 1..=l {
+                    mixed = mixed + derivatives[k - i][l - j] * (binomial(l, j) * weight(i, j));
+                }
+                value = value - mixed * binomial(k, i);
+            }
+            derivatives[k][l] = value * inverse;
+        }
+    }
+    derivatives[du][dv]
+}
+
 /// [`surface_derivatives`] with an optional side per direction, `None`
 /// being plain evaluation.
 #[inline]

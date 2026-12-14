@@ -26,8 +26,8 @@ use crate::geometry::curves::{
     ParametricCurve, ParametricCurve2D, QuarticBranch, TrimmedCurve, TrimmedCurve2D,
 };
 use crate::geometry::surfaces::{
-    BSplineSurface, BezierSurface, ElementarySurface, ExtrusionSurface, ParametricSurface,
-    RevolutionSurface, Surface, TrimmedSurface,
+    BSplineSurface, BezierSurface, ElementarySurface, ExtrusionSurface, OffsetSurface,
+    ParametricSurface, RevolutionSurface, Surface, TrimmedSurface,
 };
 use crate::math::parameter_range::ParameterRange;
 use crate::math::parameter_range::{in_range, nearest_end};
@@ -437,6 +437,17 @@ impl SurfaceOperand for RevolutionSurface {
 impl SurfaceOperand for BSplineSurface {
     type Basis<'a> = SurfaceKind<'a>;
 
+    #[inline]
+    fn surface_basis(&self) -> SurfaceKind<'_> {
+        SurfaceKind::Unlisted
+    }
+}
+
+impl SurfaceOperand for OffsetSurface {
+    type Basis<'a> = SurfaceKind<'a>;
+
+    /// No closed form takes an offset surface: every pair with one is
+    /// searched numerically.
     #[inline]
     fn surface_basis(&self) -> SurfaceKind<'_> {
         SurfaceKind::Unlisted

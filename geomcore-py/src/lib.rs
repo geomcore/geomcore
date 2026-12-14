@@ -57,7 +57,11 @@ pub(crate) fn check_surface_order<S: geomcore::prelude::ParametricSurface>(
     du: u32,
     dv: u32,
 ) -> PyResult<()> {
-    let highest = surface.highest_derivative_order();
+    check_order_up_to(du, dv, surface.highest_derivative_order())
+}
+
+/// Checks a surface derivative order satisfies `1 <= du + dv <= highest`.
+pub(crate) fn check_order_up_to(du: u32, dv: u32, highest: u32) -> PyResult<()> {
     match du.checked_add(dv) {
         Some(0) => Err(invalid_argument(
             "du + dv must be >= 1 (use point_at for the (0, 0) order)",

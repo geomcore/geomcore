@@ -1666,8 +1666,8 @@ impl BSplineSurface {
     ///
     /// # Panics
     ///
-    /// Panics if `du + dv == 0` or `du + dv > 2`, as
-    /// [`derivative`](Self::derivative).
+    /// Panics if `du + dv == 0` or `du + dv > 2`: the sided path stops at
+    /// the second order.
     ///
     /// # Examples
     ///
@@ -2125,15 +2125,22 @@ impl ParametricSurface for BSplineSurface {
                     _ => svv,
                 }
             }
-            _ => {
-                panic!("derivative: order du={du}, dv={dv} is not supported (du + dv must be <= 2)")
-            }
+            _ => math::surface_derivative_of_order(
+                &self.u_knots,
+                &self.v_knots,
+                self.pole_view(),
+                u,
+                v,
+                du as usize,
+                dv as usize,
+            ),
         }
     }
 
-    /// The B-spline surface evaluates up to `du + dv = 2`.
+    /// The B-spline surface evaluates every order: above its degrees a
+    /// non-rational surface's derivatives vanish.
     fn highest_derivative_order(&self) -> u32 {
-        2
+        u32::MAX
     }
 
     fn first_derivatives(&self, u: f64, v: f64) -> (Point, [Vector; 2]) {

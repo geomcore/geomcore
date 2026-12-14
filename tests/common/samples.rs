@@ -12,9 +12,9 @@ use geomcore::prelude::*;
 use geomcore::{
     Axis, BSplineCurve, BSplineCurve2D, BSplineSurface, BezierCurve, BezierCurve2D, BezierSurface,
     Circle, Circle2D, Cone, Curve, Curve2D, Cylinder, Ellipse, Ellipse2D, ExtrusionSurface, Frame,
-    Hyperbola, Hyperbola2D, Line, Line2D, Parabola, Parabola2D, Plane, Point, Point2D,
-    QuarticBranch, RevolutionSurface, Sphere, Surface, Tolerance, Torus, Transform, TrimmedCurve,
-    TrimmedCurve2D, Vector, Vector2D,
+    Hyperbola, Hyperbola2D, Line, Line2D, OffsetSurface, Parabola, Parabola2D, Plane, Point,
+    Point2D, QuarticBranch, RevolutionSurface, Sphere, Surface, Tolerance, Torus, Transform,
+    TrimmedCurve, TrimmedCurve2D, Vector, Vector2D,
 };
 
 /// The placement of the samples: no axis along a coordinate axis.
@@ -159,8 +159,9 @@ fn surface_weights() -> Vec<Vec<f64>> {
 
 /// Surfaces of every `Surface` variant: one of each elementary one;
 /// extrusions of a line, a circle and a B-spline profile; revolutions of
-/// a circle and of a line skew to the axis; and plain and rational
-/// B-spline and Bézier surfaces.
+/// a circle and of a line skew to the axis; plain and rational B-spline
+/// and Bézier surfaces; and offsets of the rational B-spline surface,
+/// turned, and of a revolution of a cubic profile.
 pub fn surfaces() -> Vec<Surface> {
     let frame = tilted_frame();
     let circle = Circle::from_frame(
@@ -173,6 +174,11 @@ pub fn surfaces() -> Vec<Surface> {
         BSplineCurve::new(2, curve_poles(), vec![-1.0, 0.5, 4.0], vec![3, 1, 3], false).unwrap();
     let sweep = Vector::new(0.2, -0.1, 1.5);
     let axis = Axis::new(Point::ORIGIN, Vector::Z).unwrap();
+    let smooth_profile =
+        BSplineCurve::new(3, curve_poles(), vec![-1.0, 4.0], vec![4, 4], false).unwrap();
+    let off_axis = Axis::new(Point::new(-2.0, 0.0, 0.0), Vector::new(0.1, 0.2, 1.0)).unwrap();
+    let turn = Transform::rotation(Axis::new(Point::ORIGIN, Vector::X).unwrap(), 0.5)
+        .then(Transform::translation(Vector::new(0.3, -0.2, 0.4)));
     let bspline = |weights: Option<Vec<Vec<f64>>>| {
         let (u_knots, v_knots) = (vec![-1.0, 5.0], vec![-2.0, 2.0]);
         match weights {
@@ -223,6 +229,22 @@ pub fn surfaces() -> Vec<Surface> {
         BezierSurface::new_rational(2, 2, surface_poles(), surface_weights())
             .unwrap()
             .into(),
+        // Offsets of surfaces turned off the other samples, so that no
+        // pair is parallel along a whole family of minima.
+        OffsetSurface::new(
+            bspline(Some(surface_weights())).transformed(turn).unwrap(),
+            0.2,
+        )
+        .unwrap()
+        .into(),
+        OffsetSurface::new(
+            // A smooth profile: the offset of a surface with a C1 knot has
+            // a crease there.
+            RevolutionSurface::new(smooth_profile.into(), off_axis).unwrap(),
+            -0.25,
+        )
+        .unwrap()
+        .into(),
     ]
 }
 
@@ -281,6 +303,7 @@ pub fn surface_parameters_are_lengths(surface: &Surface) -> (bool, bool) {
         Surface::Cylinder(_) | Surface::Cone(_) => (false, true),
         Surface::Extrusion(extrusion) => (curve_parameter_is_length(extrusion.profile()), true),
         Surface::Revolution(revolution) => (false, curve_parameter_is_length(revolution.profile())),
+        Surface::Offset(offset) => surface_parameters_are_lengths(offset.basis()),
         _ => (false, false),
     }
 }

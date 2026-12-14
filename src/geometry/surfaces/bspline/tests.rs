@@ -147,9 +147,67 @@ fn test_eval_derivative_second_order_bilinear() {
 }
 
 #[test]
-#[should_panic(expected = "du + dv must be <= 2")]
-fn test_eval_derivative_third_order_panics() {
-    bilinear().derivative(0.5, 0.5, 2, 1);
+fn test_eval_derivative_above_the_degrees_vanishes() {
+    assert_eq!(bilinear().derivative(0.5, 0.5, 2, 1), Vector::ZERO);
+    assert_eq!(bilinear().derivative(0.5, 0.5, 0, 3), Vector::ZERO);
+}
+
+/// Every third partial of a rational bicubic, on both sides of an
+/// interior knot, against central differences of the second partials.
+#[test]
+fn test_eval_third_derivatives_match_differences_of_the_second() {
+    let poles: Vec<Vec<Point>> = (0..5)
+        .map(|i| {
+            (0..4)
+                .map(|j| {
+                    let (x, y) = (i as f64, j as f64);
+                    Point::new(x, y, (0.7 * x).sin() * (0.4 * y + 0.3).cos())
+                })
+                .collect()
+        })
+        .collect();
+    let weights: Vec<Vec<f64>> = (0..5)
+        .map(|i| {
+            (0..4)
+                .map(|j| 1.0 + 0.3 * ((i * 3 + j) % 4) as f64)
+                .collect()
+        })
+        .collect();
+    let surface = BSplineSurface::new_rational(
+        3,
+        3,
+        poles,
+        weights,
+        vec![0.0, 1.0, 2.0],
+        vec![4, 1, 4],
+        vec![0.0, 1.0],
+        vec![4, 4],
+        false,
+        false,
+    )
+    .unwrap();
+    let h = 1e-5;
+    for (u, v) in [(0.3, 0.4), (1.6, 0.7), (0.9, 0.2)] {
+        let second = |u: f64, v: f64| surface.second_derivatives(u, v).2;
+        let (along_u, along_v) = (
+            [second(u + h, v), second(u - h, v)],
+            [second(u, v + h), second(u, v - h)],
+        );
+        let difference = |pair: [[Vector; 3]; 2], k: usize| (pair[0][k] - pair[1][k]) * (0.5 / h);
+        let expected = [
+            difference(along_u, 0),
+            difference(along_v, 0),
+            difference(along_v, 1),
+            difference(along_v, 2),
+        ];
+        let got = [(3, 0), (2, 1), (1, 2), (0, 3)].map(|(du, dv)| surface.derivative(u, v, du, dv));
+        for (got, expected) in got.iter().zip(expected) {
+            assert!(
+                (*got - expected).magnitude() < 1e-5 * (1.0 + expected.magnitude()),
+                "at ({u}, {v}): {got:?} != {expected:?}"
+            );
+        }
+    }
 }
 
 // ---- bounds / periods ----

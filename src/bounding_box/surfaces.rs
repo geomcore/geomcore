@@ -13,8 +13,8 @@ use crate::base::tier::operations::BoxOperations;
 use crate::geometry::curves::{ParametricCurve, RangeOperations};
 use crate::geometry::surfaces::ParametricSurface;
 use crate::geometry::surfaces::{
-    BSplineSurface, BezierSurface, Cone, Cylinder, ElementarySurface, ExtrusionSurface, Plane,
-    RevolutionSurface, Sphere, Surface, Torus,
+    BSplineSurface, BezierSurface, Cone, Cylinder, ElementarySurface, ExtrusionSurface,
+    OffsetSurface, Plane, RevolutionSurface, Sphere, Surface, Torus,
 };
 use crate::geometry::surfaces::{elementary_surface_dispatch, surface_dispatch};
 use crate::math::parameter_range::wrap_into_period;
@@ -421,6 +421,27 @@ impl HasBoundingBox for RevolutionSurface {
         let high = std::array::from_fn(|k| nets.largest(|p| reach(p, k, 1.0), tol.confusion));
         let low = std::array::from_fn(|k| -nets.largest(|p| -reach(p, k, -1.0), tol.confusion));
         Some(BoundingBox::from_corners(point(low), point(high)))
+    }
+}
+
+impl HasBoundingBox for OffsetSurface {
+    /// The basis's box enlarged by the distance on every side: each point
+    /// of the offset lies within the distance of the basis point at its
+    /// parameters. `None` for an unbounded basis.
+    fn bounding_box(&self) -> Option<BoundingBox> {
+        Some(self.basis().bounding_box()?.enlarged(self.distance().abs()))
+    }
+
+    /// The basis's tight box enlarged by the distance on every side. It
+    /// holds the offset, but unlike the other surfaces' its sides are only
+    /// within the distance of the offset, not within `tol.confusion`: the
+    /// offset's extremes would need a search over the basis's normals.
+    fn tight_bounding_box(&self, tol: Tolerance) -> Option<BoundingBox> {
+        Some(
+            self.basis()
+                .tight_bounding_box(tol)?
+                .enlarged(self.distance().abs()),
+        )
     }
 }
 

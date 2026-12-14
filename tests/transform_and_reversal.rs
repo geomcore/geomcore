@@ -490,6 +490,10 @@ fn test_reversed_parameter_follows_the_rule_of_each_surface_type() {
             Surface::Revolution(revolution) => {
                 (tau - 0.7, revolution.profile().reversed_parameter(0.4))
             }
+            Surface::Offset(offset) => (
+                offset.basis().u_reversed_parameter(0.7),
+                offset.basis().v_reversed_parameter(0.4),
+            ),
             _ => (u_first + u_last - 0.7, v_first + v_last - 0.4),
         };
         let found = (

@@ -143,6 +143,8 @@ def test_a_patch_checks_a_derivative_order_against_its_basis():
     grid = [[Point(i, j, (i - 1) * (j - 1)) for j in range(3)] for i in range(3)]
     spline = BSplineSurface.approximate(grid, 2, 2, 3, 3)
     patch = spline.trimmed((0.2, 0.8), (0.2, 0.8))
-    patch.derivative(0.5, 0.5, 1, 1)
+    assert patch.derivative(0.5, 0.5, 2, 1) == spline.derivative(0.5, 0.5, 2, 1)
+    offset = TrimmedSurface(spline.offset(0.1), (0.2, 0.8), (0.2, 0.8))
+    offset.derivative(0.5, 0.5, 1, 1)
     with pytest.raises(ValueError, match=r"du \+ dv must be <= 2"):
-        patch.derivative(0.5, 0.5, 2, 1)
+        offset.derivative(0.5, 0.5, 2, 1)

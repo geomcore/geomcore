@@ -3,8 +3,14 @@
 //! to a curve of their own type; every other curve to one B-spline within
 //! a deviation, built from the Hermite spans the other operations within a
 //! deviation share (`approximation.rs`).
+//!
+//! The offset of a surface, every point moved along its unit normal, is
+//! in `surfaces.rs` (ADR 0058).
 
 mod approximation;
+mod surfaces;
+
+pub use surfaces::{Offset, SurfaceOffsetError};
 
 use std::fmt;
 

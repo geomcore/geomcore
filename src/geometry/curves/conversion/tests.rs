@@ -369,7 +369,7 @@ fn test_messages() {
     );
     assert_eq!(
         BSplineConversionError::NotRepresentable.to_string(),
-        "the B-spline does not fit in f64"
+        "the B-spline does not fit in f64, or the surface has no exact B-spline form"
     );
     assert_eq!(
         BSplineConversionError::InvalidRange.to_string(),

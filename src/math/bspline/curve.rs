@@ -958,7 +958,7 @@ fn basis_second<const N: usize>(
 /// Every divisor is a difference of two knots on either side of a
 /// nonzero-width span, so none is zero. Derivatives above the degree vanish
 /// and their rows are left untouched.
-fn basis_derivatives<const N: usize>(
+pub(crate) fn basis_derivatives<const N: usize>(
     degree: usize,
     left: &[f64; N],
     right: &[f64; N],

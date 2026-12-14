@@ -94,9 +94,9 @@ pub trait ParametricSurface {
     fn derivative(&self, u: f64, v: f64, du: u32, dv: u32) -> Vector;
 
     /// The highest total order `du + dv` that
-    /// [`derivative`](Self::derivative) evaluates: `u32::MAX` on the plane,
-    /// cylinder, cone, sphere and torus, which evaluate every order, and 2
-    /// on the other surfaces.
+    /// [`derivative`](Self::derivative) evaluates: `u32::MAX` on every
+    /// surface of the crate, which evaluate every order, but the
+    /// [`OffsetSurface`](crate::OffsetSurface), which evaluates up to 2.
     ///
     /// # Examples
     ///
@@ -940,8 +940,9 @@ enum Recovery {
     Absent,
     /// Recoveries disagree along the collapsed parameter line (a cone
     /// apex): no normal exists, and rung 3 must not substitute a nearby
-    /// one for it.
-    Disputed,
+    /// one for it. It holds the normal recovered at `(u, v)` itself, the
+    /// limit along the parameter line through it.
+    Disputed(Direction),
 }
 
 /// Which parameter a first partial differentiates by.
@@ -965,7 +966,7 @@ pub(crate) fn recovered_normal<S: ParametricSurface + ?Sized>(
         Recovery::Unique(normal) => return Some(normal),
         // Disputed: the singularity admits no unique normal, and
         // rung 3 must not substitute a nearby one for it.
-        Recovery::Disputed => return None,
+        Recovery::Disputed(_) => return None,
         // Absent: nothing recovered here at all; step off instead.
         Recovery::Absent => {}
     }
@@ -990,6 +991,26 @@ pub(crate) fn recovered_normal<S: ParametricSurface + ?Sized>(
         }
     }
     None
+}
+
+/// The unit normal at `(u, v)` as the limit of the normal along the
+/// parameter lines through it: [`recovered_normal`], except at an apex,
+/// where each meridian has its own normal and this gives the one of the
+/// meridian through `(u, v)` (the side of the collapsed line taken from
+/// the half of the parameter domain `(u, v)` lies in). It is the normal
+/// that continues an offset of the surface along its parametrization
+/// (see [`OffsetSurface`](crate::OffsetSurface)).
+pub(crate) fn limit_normal<S: ParametricSurface + ?Sized>(
+    surface: &S,
+    u: f64,
+    v: f64,
+    tol: Tolerance,
+) -> Option<Direction> {
+    let bounds = [surface.u_bounds(), surface.v_bounds()];
+    match normal_recovery(surface, u, v, bounds, tol) {
+        Recovery::Unique(normal) | Recovery::Disputed(normal) => Some(normal),
+        Recovery::Absent => recovered_normal(surface, u, v, tol),
+    }
 }
 
 /// [`ParametricSurface::project_point`] of an elementary surface from the
@@ -1110,7 +1131,7 @@ fn normal_recovery<S: ParametricSurface + ?Sized>(
     };
     for (on_line, parameter) in [(su_on_line, Parameter::U), (sv_on_line, Parameter::V)] {
         if on_line && !transverse_agreement(surface, u, v, parameter, bounds, candidate, tol) {
-            return Recovery::Disputed;
+            return Recovery::Disputed(candidate);
         }
     }
     Recovery::Unique(candidate)
@@ -1125,7 +1146,7 @@ fn normal_from_derivatives<S: ParametricSurface + ?Sized>(
 ) -> Option<Direction> {
     match normal_recovery(surface, u, v, bounds, tol) {
         Recovery::Unique(normal) => Some(normal),
-        Recovery::Absent | Recovery::Disputed => None,
+        Recovery::Absent | Recovery::Disputed(_) => None,
     }
 }
 
