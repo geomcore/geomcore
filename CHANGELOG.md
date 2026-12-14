@@ -100,6 +100,34 @@ the Python distribution are versioned in lockstep.
   past the confusion. Near the top it now comes from the part across
   instead, `π/2` less its `asin`, which is well conditioned there and
   costs half an `atan2`.
+- Two nearly parallel line segments, in space or in the plane, overlap
+  where they stay within the tolerance of each other inside both ranges
+  (#541). Lines a few nanoradians apart were read as crossing, the angle
+  being held to the angular tolerance of an unbounded line, and their
+  crossing, outside a range, was dropped: nothing came back though the
+  segments stayed within the tolerance over up to 2,347 units. Segments
+  now lie along each other when their angle turns the shorter one by at
+  most the tolerance over its length, and meet over the stretch where
+  they stay within it, its ends in closed form, or at one point when it
+  is no longer than the tolerance. Segments crossing at a wider angle
+  keep their crossing, and meet over the same stretch when it falls
+  outside a range. In space, the closest points of two skew lines are
+  now one point and its foot on the other line, so nearly parallel lines
+  within the tolerance are no longer read as skew.
+- Trimmed curves that touch within the tolerance near a range end keep
+  the contact (part of #524). A near-tangent contact of a line or a conic
+  with a conic merged its roots where the section's polynomial is
+  stationary, which could fall past a range end, or more than the
+  tolerance from the other curve, though the curves came within the
+  tolerance inside both ranges: nothing came back, or a point off a
+  curve. Every hit of two trimmed curves now lies within the tolerance of
+  both curves at its parameters; a contact past a range end, or a point
+  off a curve, is moved to where the curves come nearest inside the
+  ranges, and kept when they are within the tolerance there.
+- Two conics crossing twice a few tolerances apart, parting by more than
+  the tolerance between the crossings, meet twice (part of #524). The
+  root clustering merged the two crossings into one double root whose
+  point lay off the other conic, and both were dropped.
 
 ## [0.54.0] - 2026-12-01
 

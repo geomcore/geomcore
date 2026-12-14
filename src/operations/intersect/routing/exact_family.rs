@@ -10,9 +10,12 @@
 //! overlaps.
 
 use super::closed_form::Ranges;
+use super::line_pair::{lie_along, segments_within_tolerance};
+use super::settled_hit::{lies_on_both, point_confusion, settled_hit};
 use super::{CurveBasis, CurveTier, coincident_overlaps, kept_parameter};
 use crate::InlineList;
 use crate::base::tier::TierPoint;
+use crate::base::tier::operations::PointOperations;
 use crate::geometry::curves::{
     Circle, Circle2D, Curve, Line, Line2D, ParametricCurve, PointExtrema,
 };
@@ -38,7 +41,7 @@ use crate::operations::intersect::{
     TorusCylinderIntersection, TorusPlaneIntersection, TorusSphereIntersection,
     TorusTorusIntersection,
 };
-use crate::{OcticCurve, Point, Point2D, QuarticCurve, Tolerance};
+use crate::{GenericLine, OcticCurve, Point, Point2D, QuarticCurve, Tolerance};
 
 // Surface–surface.
 
@@ -654,6 +657,21 @@ struct SolvedHit<P> {
     point: P,
     second: Option<f64>,
     multiplicity: u32,
+    /// Whether the solver read a contact here, a tangency or roots it
+    /// merged, whatever the multiplicity: a contact past a range end may
+    /// still come within confusion inside it (ADR 0058).
+    contact: bool,
+}
+
+impl<P: TierPoint> SolvedHit<P> {
+    /// The same hit, read as a contact.
+    #[inline]
+    fn as_contact(self) -> Self {
+        SolvedHit {
+            contact: true,
+            ..self
+        }
+    }
 }
 
 impl<P: TierPoint> From<GenericCurveCurveHit<P>> for SolvedHit<P> {
@@ -677,6 +695,7 @@ fn pair<P>(first: Option<f64>, point: P, second: Option<f64>, multiplicity: u32)
         point,
         second,
         multiplicity,
+        contact: multiplicity >= 2,
     }
 }
 
@@ -714,30 +733,107 @@ fn curve_curve_hits<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P>, H: Into<So
             CurveCurveOverlapList::new(),
         );
     }
+    // Bit `k` set: the `k`-th kept hit was moved off the solver's point,
+    // to where the curves come nearest.
+    let moved = std::cell::Cell::new(0u32);
+    let count = std::cell::Cell::new(0u32);
     let kept = hits.into_iter().filter_map(|hit| {
         let hit: SolvedHit<P> = hit.into();
-        Some(GenericCurveCurveHit {
-            first_parameter: kept_parameter(
-                hit.first,
-                first_range,
-                first.cycle_length(),
-                || first.parameter_of_point(hit.point, tol),
-                |parameter| first.speed(parameter),
+        let found = hit
+            .first
+            .unwrap_or_else(|| first.parameter_of_point(hit.point, tol));
+        let first_parameter = kept_parameter(
+            Some(found),
+            first_range,
+            first.cycle_length(),
+            || found,
+            |parameter| first.speed(parameter),
+            tol,
+        );
+        let found_second = hit
+            .second
+            .unwrap_or_else(|| second.parameter_of_point(hit.point, tol));
+        let second_parameter = kept_parameter(
+            Some(found_second),
+            second_range,
+            second.cycle_length(),
+            || found_second,
+            |parameter| second.speed(parameter),
+            tol,
+        );
+        let read = match (first_parameter, second_parameter) {
+            // A crossing at the parameters the solver gave lies on both
+            // curves. A contact, whose roots may have merged off the
+            // curves, a point given without its parameters, or a
+            // parameter moved to a range end is checked.
+            (Some(s), Some(t))
+                if (!hit.contact && hit.first == Some(s) && hit.second == Some(t))
+                    || lies_on_both(hit.point, first.point_at(s), second.point_at(t), tol) =>
+            {
+                count.set(count.get() + 1);
+                return Some(GenericCurveCurveHit {
+                    first_parameter: s,
+                    point: hit.point,
+                    second_parameter: t,
+                    multiplicity: hit.multiplicity,
+                });
+            }
+            // A crossing beyond a range is not the curves' to report.
+            (None, _) | (_, None) if !hit.contact => None,
+            // A contact past a range end, or a point off a curve: read
+            // where the curves come nearest inside the ranges.
+            _ => settled_hit(
+                found,
+                hit.multiplicity,
+                (first, first_range.unwrap_or(first.range())),
+                (second, second_range.unwrap_or(second.range())),
                 tol,
-            )?,
-            second_parameter: kept_parameter(
-                hit.second,
-                second_range,
-                second.cycle_length(),
-                || second.parameter_of_point(hit.point, tol),
-                |parameter| second.speed(parameter),
-                tol,
-            )?,
-            point: hit.point,
-            multiplicity: hit.multiplicity,
-        })
+            ),
+        };
+        if read.is_some() {
+            moved.set(moved.get() | 1 << count.get());
+            count.set(count.get() + 1);
+        }
+        read
     });
-    GenericCurveCurveIntersection::exact(kept.collect(), CurveCurveOverlapList::new())
+    let kept: CurveCurveHitList<P> = kept.collect();
+    let kept = if moved.get() == 0 {
+        kept
+    } else {
+        without_moved_duplicates(kept, moved.get(), tol)
+    };
+    GenericCurveCurveIntersection::exact(kept, CurveCurveOverlapList::new())
+}
+
+/// `hits` less each moved hit (bit `k` of `moved` for the `k`-th) whose
+/// point lies within confusion of a hit kept before it: two contacts past
+/// the same range end both settle at that end, and a contact moved to
+/// where the curves come nearest may land on a crossing the solver found.
+#[cold]
+#[inline(never)]
+fn without_moved_duplicates<P: CurveTier>(
+    hits: CurveCurveHitList<P>,
+    moved: u32,
+    tol: Tolerance,
+) -> CurveCurveHitList<P> {
+    let mut kept: CurveCurveHitList<P> = CurveCurveHitList::new();
+    // The solver's own hits first, so a moved one gives way to them.
+    for pass_moved in [false, true] {
+        for (k, hit) in hits.iter().enumerate() {
+            if (moved >> k & 1 == 1) != pass_moved {
+                continue;
+            }
+            let confusion = point_confusion(hit.point, tol);
+            if !pass_moved
+                || kept
+                    .iter()
+                    .all(|other| PointOperations::distance(other.point, hit.point) > confusion)
+            {
+                kept.push(*hit);
+            }
+        }
+    }
+    kept
 }
 
 /// The curves coincide: their overlaps within both ranges, and the points
@@ -786,6 +882,38 @@ fn lone_hit_multiplicity(line: &Line, conic: &impl Conic, parameter: f64, tol: T
     if b.is_parallel(a, angular) { 2 } else { 1 }
 }
 
+/// Two lines whose carriers cross at `crossing`: the crossing, kept where
+/// it lies in both ranges. Segments that lie along each other (see
+/// [`lie_along`]), or whose crossing falls outside a range, meet where
+/// they stay within confusion of each other instead (ADR 0058).
+#[inline(always)]
+fn line_pair_hits<P: CurveTier>(
+    crossing: SolvedHit<P>,
+    first: &GenericLine<P>,
+    second: &GenericLine<P>,
+    ranges: Ranges,
+    tol: Tolerance,
+) -> GenericCurveCurveIntersection<P>
+where
+    GenericLine<P>: CurveBasis<P>,
+{
+    if ranges == (None, None) {
+        return curve_curve_hits([crossing], first, second, ranges, tol);
+    }
+    // Lines have unit speed, and their solver gives both parameters.
+    let inside = |parameter: Option<f64>, range: Option<(f64, f64)>| match (parameter, range) {
+        (Some(parameter), Some(range)) => in_range(parameter, range, None, |_| 1.0, tol).is_some(),
+        _ => true,
+    };
+    if !lie_along(first, second, ranges, tol)
+        && inside(crossing.first, ranges.0)
+        && inside(crossing.second, ranges.1)
+    {
+        return curve_curve_hits([crossing], first, second, ranges, tol);
+    }
+    segments_within_tolerance(first, second, ranges, tol)
+}
+
 impl LineLineIntersection {
     #[inline]
     pub(super) fn into_family(
@@ -797,7 +925,10 @@ impl LineLineIntersection {
     ) -> CurveCurveIntersection {
         match self {
             LineLineIntersection::Point(s, p, t) => {
-                curve_curve_hits([pair(Some(s), p, Some(t), 1)], first, second, ranges, tol)
+                line_pair_hits(pair(Some(s), p, Some(t), 1), first, second, ranges, tol)
+            }
+            LineLineIntersection::Skew { .. } if ranges != (None, None) => {
+                segments_within_tolerance(first, second, ranges, tol)
             }
             LineLineIntersection::Parallel(_) | LineLineIntersection::Skew { .. } => curves_miss(),
             LineLineIntersection::Coincident => curves_coincide(first, second, ranges, tol),
@@ -823,7 +954,10 @@ impl LineCircleIntersection {
             LineCircleIntersection::Tangent(t, p) => {
                 let angle = circle.parameter_in_bounds(circle.parameter_of(p, tol), tol);
                 let multiplicity = lone_hit_multiplicity(line, circle, angle, tol);
-                [Some(pair(Some(t), p, Some(angle), multiplicity)), None]
+                [
+                    Some(pair(Some(t), p, Some(angle), multiplicity).as_contact()),
+                    None,
+                ]
             }
             LineCircleIntersection::Empty => [None, None],
         };
@@ -847,7 +981,7 @@ impl LineConicIntersection {
             LineConicIntersection::Points(h1, h2) => [Some(from(h1, 1)), Some(from(h2, 1))],
             LineConicIntersection::Tangent(h) => {
                 let multiplicity = lone_hit_multiplicity(line, conic, h.conic_parameter, tol);
-                [Some(from(h, multiplicity)), None]
+                [Some(from(h, multiplicity).as_contact()), None]
             }
             LineConicIntersection::Empty => [None, None],
         };
@@ -914,8 +1048,7 @@ impl LineLine2DIntersection {
     ) -> CurveCurveIntersection2D {
         match self {
             LineLine2DIntersection::Point(t, point, s) => {
-                let hit = pair(Some(t), point, Some(s), 1);
-                curve_curve_hits([hit], first, second, ranges, tol)
+                line_pair_hits(pair(Some(t), point, Some(s), 1), first, second, ranges, tol)
             }
             LineLine2DIntersection::Parallel => curves_miss(),
             LineLine2DIntersection::Coincident => curves_coincide(first, second, ranges, tol),
@@ -975,7 +1108,18 @@ impl Conic2DIntersection {
     ) -> CurveCurveIntersection2D {
         match self {
             Conic2DIntersection::Hits(hits) => {
-                curve_curve_hits(hits.iter().copied(), first, second, ranges, tol)
+                // The pair was solved in space with no ranges, so a lone
+                // hit is a tangent result of a line and a conic, which
+                // the directions may have read as a crossing, or a rare
+                // lone crossing of an open conic: a contact either way,
+                // kept past a range end only where the curves come within
+                // confusion inside it (ADR 0058).
+                let lone = hits.len() == 1;
+                let solved = hits.iter().map(|&hit| {
+                    let hit = SolvedHit::from(hit);
+                    if lone { hit.as_contact() } else { hit }
+                });
+                curve_curve_hits(solved, first, second, ranges, tol)
             }
             Conic2DIntersection::Coincident => curves_coincide(first, second, ranges, tol),
             Conic2DIntersection::Empty => curves_miss(),

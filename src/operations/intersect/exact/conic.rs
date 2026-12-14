@@ -617,13 +617,98 @@ fn conic_conic_hits<A: Conic, B: Conic>(
     );
     let touches = |t: f64| other.contains(conic.point_at(t), tol);
     let candidates = section_candidates(conic, section, false, |_, _| None, touches, tol);
-    for &(t, multiplicity) in &candidates {
+    // The other conic's equation at `conic`'s point at `t`: its sign says
+    // on which side of the other conic the point lies.
+    let implicit = other.shape().implicit();
+    let side = |t: f64| {
+        let offset = conic.point_at(t) - other_frame.origin();
+        implicit.value(offset.dot(ox), offset.dot(oy))
+    };
+    for (k, &(t, multiplicity)) in candidates.iter().enumerate() {
         let p = conic.point_at(t);
         if other.contains(p, point_tolerance(p, tol)) {
             hits.push(hit(t, p, multiplicity));
+        } else if multiplicity >= 2 {
+            // Two crossings merged by the root clustering though the
+            // conics part by more than confusion between them: the
+            // crossings on either side, short of the neighbouring
+            // candidates.
+            let before = k
+                .checked_sub(1)
+                .map_or(f64::NEG_INFINITY, |j| candidates[j].0);
+            let after = candidates.get(k + 1).map_or(f64::INFINITY, |next| next.0);
+            let speed = conic.derivative(t, 1).magnitude();
+            for &crossing in split_crossings(side, t, (before, after), tol.confusion / speed).iter()
+            {
+                let p = conic.point_at(crossing);
+                if hits.len() < 4 && other.contains(p, point_tolerance(p, tol)) {
+                    hits.push(hit(crossing, p, 1));
+                }
+            }
         }
     }
     Some(hits)
+}
+
+/// The most doublings of the step that looks for a sign change of the
+/// side function on either side of a merged root.
+const SPLIT_STEPS: u32 = 64;
+
+/// The crossings on either side of `t`, a root the clustering merged
+/// where the curves stand apart: the nearest change of sign of `side` each
+/// way, short of the neighbouring roots `(before, after)`, bisected to the
+/// last bit. The search steps out from `step` (about a confusion's length)
+/// doubling. Empty when either side keeps the sign at `t`: the curves then
+/// come near without meeting there.
+fn split_crossings(
+    side: impl Fn(f64) -> f64,
+    t: f64,
+    (before, after): (f64, f64),
+    step: f64,
+) -> InlineList<f64, 2> {
+    let mut crossings = InlineList::new();
+    let at = side(t);
+    if !(at != 0.0) || !step.is_finite() || step <= 0.0 {
+        return crossings;
+    }
+    let bracket = |direction: f64, limit: f64| {
+        let mut step = step;
+        let mut inner = t;
+        for _ in 0..SPLIT_STEPS {
+            let mut next = t + direction * step;
+            if (next - limit) * direction >= 0.0 {
+                next = 0.5 * (inner + limit);
+            }
+            if side(next) * at < 0.0 {
+                return Some((inner, next));
+            }
+            if next == inner {
+                return None;
+            }
+            inner = next;
+            step *= 2.0;
+        }
+        None
+    };
+    let (Some(left), Some(right)) = (bracket(-1.0, before), bracket(1.0, after)) else {
+        return crossings;
+    };
+    for (mut same, mut opposite) in [left, right] {
+        loop {
+            let middle = 0.5 * (same + opposite);
+            if middle == same || middle == opposite {
+                break;
+            }
+            if side(middle) * at > 0.0 {
+                same = middle;
+            } else {
+                opposite = middle;
+            }
+        }
+        crossings.push(opposite);
+    }
+    crossings.sort_unstable_by(f64::total_cmp);
+    crossings
 }
 
 /// Whether two coplanar conics are the same curve: the same shape and
@@ -853,6 +938,13 @@ pub(crate) struct ImplicitConic {
 }
 
 impl ImplicitConic {
+    /// The equation's value at `(x, y)`: zero on the conic, its sign
+    /// telling the two sides apart.
+    #[inline]
+    pub(crate) fn value(&self, x: f64, y: f64) -> f64 {
+        self.a2 * x * x + self.b2 * y * y + self.c2 * x * y + self.d1 * x + self.e1 * y + self.f0
+    }
+
     /// `(x/a)^2 + (y/b)^2 = 1`.
     pub(crate) fn ellipse(a: f64, b: f64) -> ImplicitConic {
         ImplicitConic {

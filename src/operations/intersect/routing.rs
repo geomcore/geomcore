@@ -98,6 +98,8 @@ macro_rules! curve_operands_2d {
 
 mod closed_form;
 mod exact_family;
+mod line_pair;
+mod settled_hit;
 mod swept_plane;
 mod trimmed_surface;
 pub(crate) use closed_form::ExactFamily;
@@ -165,6 +167,10 @@ pub(crate) trait CurveBasis<P: CurveTier>: Clone {
     /// The parameter of the curve's point closest to `point`.
     fn parameter_of_point(&self, point: P, tol: Tolerance) -> f64;
 
+    /// The parameter of the foot of `point` on the curve: its nearest
+    /// point, for a point off the curve too.
+    fn foot_parameter(&self, point: P, tol: Tolerance) -> f64;
+
     /// The length of the first derivative at `parameter`: the line
     /// direction's length, the circle's radius.
     #[inline]
@@ -221,6 +227,11 @@ macro_rules! tier_curve_basis {
             #[inline]
             fn parameter_of_point(&self, point: $point, tol: Tolerance) -> f64 {
                 $extrema::parameter_of(self, point, tol)
+            }
+
+            #[inline]
+            fn foot_parameter(&self, point: $point, tol: Tolerance) -> f64 {
+                $extrema::project_point(self, point, tol).parameter
             }
         }
     };
