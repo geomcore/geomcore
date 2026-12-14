@@ -513,6 +513,12 @@ fn uv_cuts(
     ];
     let mut values = Vec::new();
     for (along_u, ends, period, (lowest, highest)) in directions {
+        if period.is_some_and(|period| ends.1 - ends.0 >= period) {
+            // A whole period: every value is in the range, so the curve
+            // never leaves it this way. Its lines are the seam, where the
+            // pieces either side would only be joined again.
+            continue;
+        }
         values.clear();
         for end in [ends.0, ends.1] {
             match period {
@@ -524,8 +530,9 @@ fn uv_cuts(
                 None => values.push(end),
             }
         }
-        // The two ends of a whole period are copies of one another: their
-        // lines are searched once.
+        // A line farther than confusion from the curve's box cannot meet
+        // the curve, and a copy of one end may be the other.
+        values.retain(|&value| lowest - value <= tol.confusion && value - highest <= tol.confusion);
         values.sort_by(f64::total_cmp);
         values.dedup();
         for &value in &values {
