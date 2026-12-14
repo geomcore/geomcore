@@ -706,8 +706,9 @@ fn bench_trimmed_plane_sphere(c: &mut Criterion) {
 /// A square plane patch across a whole torus patch of radii 3 and 1 in the
 /// tilted frame of the sphere cases, three ways: normal to the axis, two
 /// circles; through the axis, the two tube circles of a meridian plane;
-/// and oblique, a quartic fitted with curves in the torus's parameters,
-/// cut against each side line of the patch.
+/// and oblique, a quartic fitted with curves in the torus's parameters.
+/// The oblique plane also crosses the upper half of the tube alone, a
+/// patch over half a turn of `v`, whose sides cut the quartic.
 fn bench_trimmed_plane_torus(c: &mut Criterion) {
     use std::f64::consts::TAU;
     let tol = Tolerance::default();
@@ -747,6 +748,19 @@ fn bench_trimmed_plane_torus(c: &mut Criterion) {
             b.iter(|| black_box(black_box(&patch).intersect(&torus, tol)))
         });
     }
+    let upper_half = Torus::from_frame(frame, 3.0, 1.0)
+        .unwrap()
+        .trimmed((0.0, TAU), (0.0, TAU / 2.0))
+        .unwrap();
+    let (_, point, normal) = planes[1];
+    let patch = Plane::new(point, normal)
+        .unwrap()
+        .trimmed((-5.0, 5.0), (-5.0, 5.0))
+        .unwrap();
+    assert!(patch.intersect(&upper_half, tol).curves().len() >= 2);
+    group.bench_function("oblique_upper_half", |b| {
+        b.iter(|| black_box(black_box(&patch).intersect(&upper_half, tol)))
+    });
     group.finish();
 }
 
