@@ -33,8 +33,10 @@ use crate::{
     BoundingBox, CurveSurfaceHit, HasBoundingBox, Point2D, Tolerance, TrimmedSurface, Vector,
     Vector2D, curve_3d_to_uv_within,
 };
+use plane_cone::plane_cone_over_patches;
 use shared_boundary::{Shared, shared};
 
+mod plane_cone;
 mod shared_boundary;
 
 /// How much the march's box grows past the trimmed sides' box, as a
@@ -81,7 +83,16 @@ pub(super) fn route_restricted<A: SurfaceOperand, B: SurfaceOperand>(
         bounds.enlarged(MARCH_BOX_MARGIN * bounds.diagonal().magnitude() + tol.confusion)
     });
     let sides = [first.map(|side| side.0), second.map(|side| side.0)];
-    route_within(a, b, within.as_ref(), tol).restricted(|curves, contact_points, coincident| {
+    // A plane through a cone's apex is judged over the patches, not over
+    // the cone's reference reach (ADR 0062).
+    let on_bases = plane_cone_over_patches(
+        (a.surface_basis().into(), sides[0]),
+        (b.surface_basis().into(), sides[1]),
+        tol,
+    )
+    .map(|section| section.with_exact_uv_curves(a, b, tol))
+    .unwrap_or_else(|| route_within(a, b, within.as_ref(), tol));
+    on_bases.restricted(|curves, contact_points, coincident| {
         *curves = std::mem::take(curves)
             .into_iter()
             .flat_map(|piece| clipped(piece, sides, within, tol))

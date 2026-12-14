@@ -829,8 +829,9 @@ impl IntersectExact<Cylinder> for Plane {
 
 /// How far a cone's placement reaches from its apex: the length of a
 /// generator from the apex to the reference circle. A cone placed at its
-/// apex, with no reference circle, reaches across the tolerance's model.
-fn cone_reference_reach(cone: &Cone, tol: Tolerance) -> f64 {
+/// apex, with no reference circle, reaches across the tolerance's model,
+/// `confusion / angular` (ADR 0062).
+pub(crate) fn cone_reference_reach(cone: &Cone, tol: Tolerance) -> f64 {
     let axial = cone.frame().origin().distance(cone.apex());
     let reach = axial.hypot(cone.reference_radius());
     if reach > tol.confusion {
@@ -860,7 +861,12 @@ impl IntersectExact<Cone> for Plane {
     /// plane and the nearest generator, within `tol.angular`. A plane
     /// through the apex that misses every other point of the cone is still
     /// tangent along its nearest generator when that generator stays within
-    /// `tol.confusion` of it out to the cone's reference circle.
+    /// `tol.confusion` of it out to the cone's reference circle: when the
+    /// apex's distance to the plane plus the generator's drift from it over
+    /// that reach is within confusion (ADR 0062). A cone placed at its apex
+    /// has no reference circle, and the generator is judged over the
+    /// tolerance's model extent, `tol.confusion / tol.angular` from the
+    /// apex. Trimmed patches are judged over their own reach instead.
     ///
     /// # Examples
     ///
@@ -879,109 +885,127 @@ impl IntersectExact<Cone> for Plane {
     /// }
     /// ```
     fn intersect_exact(&self, cone: &Cone, tol: Tolerance) -> PlaneConeIntersection {
-        let n = self.normal_direction();
-        let a = cone.frame().z_direction();
-        // The double cone about `a` with half-angle |half_angle|.
-        let phi = cone.half_angle().abs();
-        let apex = cone.apex();
-        let o = self.frame().origin();
-        let sigma = (o - apex).dot(n);
-        let s = n.dot(a);
-        let sin_gamma = n.cross(a).magnitude();
-        // The angle between the normal and the axis (up to orientation),
-        // and the one at which the plane is parallel to a generator. The
-        // sections are told apart on their difference, which is linear in
-        // the tilt of the plane.
-        let gamma = sin_gamma.atan2(s.abs());
-        let gamma_p = std::f64::consts::FRAC_PI_2 - phi;
-        if sigma.abs() <= tol.confusion {
-            // Through the apex: generators satisfy
-            // cos(theta) = -cos(phi)*s / (sin(phi)*sin_gamma).
-            // Short of `gamma_p` the plane meets the cone at the apex alone,
-            // its nearest generator `sin(gamma_p - gamma) = cos(phi + gamma)`
-            // per unit length off it. Within confusion of the plane over
-            // the cone's reference reach, that generator is a tangent line:
-            // the angle alone says nothing of how far it strays. A plane
-            // across the axis has no nearest generator.
-            if gamma < gamma_p - tol.angular {
-                let off = phi.cos() * s.abs() - phi.sin() * sin_gamma;
-                if sin_gamma <= tol.angular
-                    || sigma.abs() + cone_reference_reach(cone, tol) * off > tol.confusion
-                {
+        plane_cone_within(self, cone, || cone_reference_reach(cone, tol), tol)
+    }
+}
+
+/// The section of `plane` and `cone`, a plane within confusion of the apex
+/// judged tangent along its nearest generator over `apex_reach()`, the
+/// distance from the apex the answer is read over (ADR 0062): the cone's
+/// reference reach for the untrimmed surfaces, the patches' reach for
+/// trimmed ones. `apex_reach` is called only for such a plane.
+#[inline]
+pub(crate) fn plane_cone_within(
+    plane: &Plane,
+    cone: &Cone,
+    apex_reach: impl FnOnce() -> f64,
+    tol: Tolerance,
+) -> PlaneConeIntersection {
+    let n = plane.normal_direction();
+    let a = cone.frame().z_direction();
+    // The double cone about `a` with half-angle |half_angle|.
+    let phi = cone.half_angle().abs();
+    let apex = cone.apex();
+    let o = plane.frame().origin();
+    let sigma = (o - apex).dot(n);
+    let s = n.dot(a);
+    let sin_gamma = n.cross(a).magnitude();
+    // The angle between the normal and the axis (up to orientation),
+    // and the one at which the plane is parallel to a generator. The
+    // sections are told apart on their difference, which is linear in
+    // the tilt of the plane.
+    let gamma = sin_gamma.atan2(s.abs());
+    let gamma_p = std::f64::consts::FRAC_PI_2 - phi;
+    if sigma.abs() <= tol.confusion {
+        // Through the apex: generators satisfy
+        // cos(theta) = -cos(phi)*s / (sin(phi)*sin_gamma).
+        // Short of `gamma_p` the plane meets the cone at the apex alone,
+        // its nearest generator (theta = 0 or PI) `sin(gamma_p - gamma)`
+        // per unit length off it. Within confusion of the plane over the
+        // reach, that generator is a tangent line: the angle alone says
+        // nothing of how far it strays, and the apex's offset adds to the
+        // drift. The drift is measured on the line returned. A plane
+        // across the axis has no nearest generator.
+        let short_of_tangent = gamma < gamma_p - tol.angular;
+        if short_of_tangent && sin_gamma <= tol.angular {
+            return PlaneConeIntersection::ApexPoint(apex);
+        }
+        let e1 = (n - a * s) * (1.0 / sin_gamma);
+        let expect = "generator direction is unit by construction";
+        if gamma <= gamma_p + tol.angular {
+            let g = a * phi.cos() - e1 * (phi.sin() * s.signum());
+            let nearest = Line::new(apex, g).expect(expect);
+            if short_of_tangent {
+                let drift = nearest.direction().dot(n).abs();
+                if sigma.abs() + apex_reach() * drift > tol.confusion {
                     return PlaneConeIntersection::ApexPoint(apex);
                 }
             }
-            let e1 = (n - a * s) * (1.0 / sin_gamma);
-            let e2 = a.cross(e1);
-            let expect = "generator direction is unit by construction";
-            if gamma <= gamma_p + tol.angular {
-                // The generator in the plane, at theta = 0 or PI.
-                let g = a * phi.cos() - e1 * (phi.sin() * s.signum());
-                PlaneConeIntersection::TangentLine(Line::new(apex, g).expect(expect))
-            } else {
-                let raw = -phi.cos() * s / (phi.sin() * sin_gamma);
-                let theta = raw.clamp(-1.0, 1.0).acos();
-                let (sin_t, cos_t) = (theta.sin(), theta.cos());
-                let g = |w: f64| a * phi.cos() + (e1 * cos_t + e2 * (w * sin_t)) * phi.sin();
-                PlaneConeIntersection::TwoLines(
-                    Line::new(apex, g(1.0)).expect(expect),
-                    Line::new(apex, g(-1.0)).expect(expect),
-                )
-            }
+            PlaneConeIntersection::TangentLine(nearest)
         } else {
-            if sin_gamma <= tol.angular {
-                // Perpendicular: circle at axial distance alpha0 (s = +-1).
-                let alpha0 = sigma / s;
-                let center = apex + a * alpha0;
-                let circle = Circle::new(center, n, alpha0.abs() * phi.tan())
-                    .expect("section radius is non-negative by construction");
-                PlaneConeIntersection::Circle(circle)
-            } else {
-                // In-plane basis: M holds the axis component, Y = N x M.
-                let m = (a - n * s) * (1.0 / sin_gamma);
-                let q = apex + n * sigma;
-                let tan_phi = phi.tan();
-                let a2 = s * s - tan_phi * tan_phi * sin_gamma * sin_gamma;
-                let b2 = -2.0 * sigma * s * sin_gamma / phi.cos().powi(2);
-                let c0 = sigma * sigma * (sin_gamma * sin_gamma - tan_phi * tan_phi * s * s);
-                if gamma < gamma_p - tol.angular {
-                    // Ellipse: center at lambda_c, semi-axes from K > 0.
-                    let lambda_c = -b2 / (2.0 * a2);
-                    let k = (b2 * b2 / (4.0 * a2) - c0).max(0.0);
-                    let center = q + m * lambda_c;
-                    let semi_l = (k / a2).sqrt();
-                    let semi_w = k.sqrt();
-                    let (major, minor, x) = if semi_l >= semi_w {
-                        (semi_l, semi_w, m)
-                    } else {
-                        (semi_w, semi_l, n.cross(m))
-                    };
-                    let ellipse = Ellipse::new(center, n, x, major, minor)
-                        .expect("ellipse frame valid by construction");
-                    PlaneConeIntersection::Ellipse(ellipse)
-                } else if (gamma - gamma_p).abs() <= tol.angular {
-                    // Parabola: vertex at lambda_v, opening along -sign(B2)*M.
-                    // B2 cannot vanish here (sigma, s, sin_gamma all nonzero).
-                    let lambda_v = -c0 / b2;
-                    let vertex = q + m * lambda_v;
-                    let x = if b2 >= 0.0 { m * -1.0 } else { m };
-                    let parabola = Parabola::new(vertex, n, x, b2.abs() / 4.0)
-                        .expect("parabola frame valid by construction");
-                    PlaneConeIntersection::Parabola(parabola)
+            let e2 = a.cross(e1);
+            let raw = -phi.cos() * s / (phi.sin() * sin_gamma);
+            let theta = raw.clamp(-1.0, 1.0).acos();
+            let (sin_t, cos_t) = (theta.sin(), theta.cos());
+            let g = |w: f64| a * phi.cos() + (e1 * cos_t + e2 * (w * sin_t)) * phi.sin();
+            PlaneConeIntersection::TwoLines(
+                Line::new(apex, g(1.0)).expect(expect),
+                Line::new(apex, g(-1.0)).expect(expect),
+            )
+        }
+    } else {
+        if sin_gamma <= tol.angular {
+            // Perpendicular: circle at axial distance alpha0 (s = +-1).
+            let alpha0 = sigma / s;
+            let center = apex + a * alpha0;
+            let circle = Circle::new(center, n, alpha0.abs() * phi.tan())
+                .expect("section radius is non-negative by construction");
+            PlaneConeIntersection::Circle(circle)
+        } else {
+            // In-plane basis: M holds the axis component, Y = N x M.
+            let m = (a - n * s) * (1.0 / sin_gamma);
+            let q = apex + n * sigma;
+            let tan_phi = phi.tan();
+            let a2 = s * s - tan_phi * tan_phi * sin_gamma * sin_gamma;
+            let b2 = -2.0 * sigma * s * sin_gamma / phi.cos().powi(2);
+            let c0 = sigma * sigma * (sin_gamma * sin_gamma - tan_phi * tan_phi * s * s);
+            if gamma < gamma_p - tol.angular {
+                // Ellipse: center at lambda_c, semi-axes from K > 0.
+                let lambda_c = -b2 / (2.0 * a2);
+                let k = (b2 * b2 / (4.0 * a2) - c0).max(0.0);
+                let center = q + m * lambda_c;
+                let semi_l = (k / a2).sqrt();
+                let semi_w = k.sqrt();
+                let (major, minor, x) = if semi_l >= semi_w {
+                    (semi_l, semi_w, m)
                 } else {
-                    // Hyperbola: center at lambda_c; the branch opening along
-                    // +M lies on the nappe toward +a (alpha grows along +M
-                    // since sin_gamma > 0), the one along -M on the other.
-                    let lambda_c = -b2 / (2.0 * a2);
-                    let k = (b2 * b2 / (4.0 * a2) - c0).min(0.0);
-                    let center = q + m * lambda_c;
-                    let (major, minor) = ((k / a2).max(0.0).sqrt(), (-k).sqrt());
-                    let branch = |x: Vector| {
-                        Hyperbola::new(center, n, x, major, minor)
-                            .expect("hyperbola radii positive by construction")
-                    };
-                    PlaneConeIntersection::Hyperbola(branch(m), branch(m * -1.0))
-                }
+                    (semi_w, semi_l, n.cross(m))
+                };
+                let ellipse = Ellipse::new(center, n, x, major, minor)
+                    .expect("ellipse frame valid by construction");
+                PlaneConeIntersection::Ellipse(ellipse)
+            } else if (gamma - gamma_p).abs() <= tol.angular {
+                // Parabola: vertex at lambda_v, opening along -sign(B2)*M.
+                // B2 cannot vanish here (sigma, s, sin_gamma all nonzero).
+                let lambda_v = -c0 / b2;
+                let vertex = q + m * lambda_v;
+                let x = if b2 >= 0.0 { m * -1.0 } else { m };
+                let parabola = Parabola::new(vertex, n, x, b2.abs() / 4.0)
+                    .expect("parabola frame valid by construction");
+                PlaneConeIntersection::Parabola(parabola)
+            } else {
+                // Hyperbola: center at lambda_c; the branch opening along
+                // +M lies on the nappe toward +a (alpha grows along +M
+                // since sin_gamma > 0), the one along -M on the other.
+                let lambda_c = -b2 / (2.0 * a2);
+                let k = (b2 * b2 / (4.0 * a2) - c0).min(0.0);
+                let center = q + m * lambda_c;
+                let (major, minor) = ((k / a2).max(0.0).sqrt(), (-k).sqrt());
+                let branch = |x: Vector| {
+                    Hyperbola::new(center, n, x, major, minor)
+                        .expect("hyperbola radii positive by construction")
+                };
+                PlaneConeIntersection::Hyperbola(branch(m), branch(m * -1.0))
             }
         }
     }

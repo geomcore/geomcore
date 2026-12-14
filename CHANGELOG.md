@@ -195,6 +195,16 @@ the Python distribution are versioned in lockstep.
   dropped: two circles crossing 1,000 tolerances before a range start, at
   an angle whose sine is below a thousandth, stay within 0.2 tolerances of
   each other past it, and nothing came back.
+- A plane patch and a cone patch tangent along a generator, a drafted or
+  chamfered face meeting a flat one, meet along the generator clipped to
+  the patches (#526). A plane through the apex just short of tangency is
+  tangent when the apex's offset plus the generator's drift over the
+  patches' reach is within the tolerance, the reach being how far from the
+  apex the patches extend; trimmed patches were judged over the untrimmed
+  cone's reach, which for a cone placed at its apex is the tolerance's
+  model extent, `confusion / angular`, and met at the apex alone. The
+  untrimmed call keeps that model extent by contract: neither surface is
+  bounded, and a caller working in a smaller region trims (ADR 0062).
 
 ## [0.54.0] - 2026-12-01
 

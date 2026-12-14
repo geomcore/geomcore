@@ -72,6 +72,7 @@ and the text says so where it happens. For the current API, use the
 - [0058](0058-two-trimmed-curves-meet-where-they-stay-within-confusion.md) — Two trimmed curves meet where they stay within confusion
 - [0060](0060-conics-near-each-other-are-read-on-their-distance.md) — Conics near each other are read on their distance
 - [0061](0061-a-curve-near-a-surface-is-read-by-its-stretches-within-confusion.md) — A curve near a surface is read by its stretches within confusion
+- [0062](0062-a-plane-through-a-cones-apex-is-judged-over-the-reach-of-the-answer.md) — A plane through a cone's apex is judged over the reach of the answer
 
 ## Curves on surfaces
 

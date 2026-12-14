@@ -1306,3 +1306,124 @@ fn test_a_plane_cuts_a_sphere_face_into_arcs_ending_on_its_boundary() {
         assert!(pieces >= 12, "{cut:?}: {pieces} arcs");
     }
 }
+
+/// A plane and a cone placed at its apex, its reference radius zero, the
+/// plane within confusion of the apex and tangent to the cone along a
+/// ruling but for a tilt of about `1e-11` (#526): over `8 × scale` from the
+/// apex the ruling stays within `0.002` confusions of the plane, over the
+/// tolerance's model extent `confusion / angular` it strays 4.6 to 24.
+/// Each case is its tolerance, its scale, the plane's frame and the cone's
+/// frame and half-angle.
+type TangentRulingCase = (f64, f64, [[f64; 3]; 3], ([[f64; 3]; 3], f64));
+
+#[rustfmt::skip]
+const TANGENT_RULING_CASES: [TangentRulingCase; 6] = [
+    (1e-7, 1.0,
+        [[-28.53312090386988, 18.385295962778386, 17.150334460996646], [0.7414649340994612, -0.2619441165445886, -0.6177499747539911], [0.2830143973046516, 0.9568396919955396, -0.0660352537677091]],
+        ([[-27.748038542337074, 22.346826395955404, 17.177137250649906], [-0.4410203988817054, -0.2593636854874616, -0.8592039841740625], [0.8666028081262529, 0.12595661080322784, -0.48284004094799066]], 0.40623170561579913)),
+    (1e-4, 1000.0,
+        [[26945.595873935246, -21588.90221380492, 16655.52923631644], [-0.3345525207445635, -0.06959598267187857, 0.9398037082600782], [0.9285010654487752, 0.1461639930532687, 0.3413529824026934]],
+        ([[26474.892002055047, -21663.302089153454, 16501.437452868562], [-0.5216111886698703, 0.23604860529556168, -0.8198797617897549], [0.8082960585199765, 0.4443122378806812, -0.3863212614528636]], 1.1277720540570721)),
+    (1e-4, 1000.0,
+        [[-32362.04562920922, -46846.3879753312, -38029.999110046876], [-0.16811755366584147, 0.07856794778930691, -0.9826309407552715], [-0.9744217921456829, 0.13755307082786758, 0.17771134937707098]],
+        ([[-30749.596668381233, -47170.96675716743, -36532.393268677304], [-0.8506657120906062, 0.34700727435804835, 0.3949098603681355], [-0.01212088874447841, 0.7380516926627285, -0.674635296299953]], 0.7519544433079467)),
+    (1e-4, 1000.0,
+        [[17553.71670108994, 9381.716745263057, 37009.353557675655], [0.5739969812582171, -0.7740212954500648, -0.26724239876235534], [0.8171799994361559, 0.5205778210610947, 0.2474178262389496]],
+        ([[13402.005174413396, 7743.479341004723, 36141.86158489687], [0.2739107267638509, 0.24752188010424406, -0.9293577527698144], [-0.2709339224676815, 0.9470378130280054, 0.17237804486479483]], 0.18299266719734533)),
+    (1e-9, 0.01,
+        [[0.40462220870692717, 0.37244797578069083, -0.4809516007602407], [-0.11983364597053181, 0.9157545499862627, -0.38344947707992366], [0.7186457094826337, -0.1864674030303028, -0.6699091370098909]],
+        ([[0.41120242396192286, 0.36430884165433974, -0.4834856236102894], [-0.8386404040014588, -0.507153586491409, 0.19868948760609131], [0.5414382720224363, -0.8159702656540464, 0.20257621567652803]], 0.8466121783586282)),
+    (1e-9, 0.01,
+        [[-0.12548296012337715, -0.2790476085241158, -0.10222457664326136], [0.06484327187623153, 0.9008673046810202, -0.42922424145094507], [0.9481402851856048, 0.07850502574292405, 0.3080048060359823]],
+        ([[-0.10241555681207204, -0.2613598486794007, -0.10266474174731106], [0.8447841176137258, -0.188030390587949, -0.5009833997678388], [0.24792378773389276, -0.6921463786684834, 0.6778400887907001]], 0.6520555445430399)),
+];
+
+/// The tolerance, the scale, the plane and the cone of a tangent ruling
+/// case.
+fn tangent_ruling_case(case: &TangentRulingCase) -> (Tolerance, f64, Plane, Cone) {
+    let &(confusion, scale, plane, (cone, half_angle)) = case;
+    let frame = |[origin, x, y]: [[f64; 3]; 3]| {
+        let x = Vector::new(x[0], x[1], x[2]);
+        let y = Vector::new(y[0], y[1], y[2]);
+        Frame::from_axes(
+            Point::new(origin[0], origin[1], origin[2]),
+            x,
+            y,
+            x.cross(y),
+        )
+        .unwrap()
+    };
+    let tol = Tolerance::new(confusion, 1e-12, 1e-9).unwrap();
+    let plane = Plane::from_frame(frame(plane));
+    let cone = Cone::from_frame(frame(cone), half_angle, 0.0).unwrap();
+    (tol, scale, plane, cone)
+}
+
+/// A square of `plane` with half-side `half_side` around the foot of
+/// `point`.
+fn square_around(plane: &Plane, point: Point, half_side: f64) -> TrimmedSurface<Plane> {
+    let (u, v) = plane.parameters_of(point, TOL);
+    plane
+        .trimmed(
+            (u - half_side, u + half_side),
+            (v - half_side, v + half_side),
+        )
+        .unwrap()
+}
+
+#[test]
+fn test_patches_of_a_plane_and_a_cone_tangent_along_a_ruling_meet_along_it() {
+    // #526: a cone face tangent to a planar face along a ruling. Over the
+    // patches the ruling stays within confusion of the plane, so the
+    // patches meet along it, whichever side is trimmed.
+    for case in &TANGENT_RULING_CASES {
+        let (tol, scale, plane, cone) = tangent_ruling_case(case);
+        let reach = 8.0 * scale;
+        let square = square_around(&plane, cone.apex(), reach);
+        for v_range in [(0.0, reach), (-reach, reach)] {
+            let face = cone.trimmed((0.0, TAU), v_range).unwrap();
+            let results = [
+                (square.intersect(&face, tol), "both trimmed"),
+                (face.intersect(&square, tol), "swapped"),
+                (square.intersect(&cone, tol), "plane trimmed"),
+                (plane.intersect(&face, tol), "cone trimmed"),
+            ];
+            for (result, sides) in results {
+                let context = format!("scale {scale}, v in {v_range:?}, {sides}");
+                assert!(result.is_complete(), "{context}");
+                assert!(!result.curves().is_empty(), "{context}: no ruling");
+                for piece in result.curves() {
+                    assert!(matches!(piece.curve, Curve::Line(_)), "{context}");
+                    assert!(piece.tangent, "{context}");
+                    let (start, end) = piece.parameter_range;
+                    assert!(start.is_finite() && end.is_finite(), "{context}");
+                    for point in samples(piece, 9) {
+                        assert!(plane.contains(point, tol), "{context}: {point:?}");
+                        assert!(cone.contains(point, tol), "{context}: {point:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn test_an_untrimmed_plane_and_cone_placed_at_its_apex_are_judged_over_the_model() {
+    // #526: neither operand is bounded and the cone has no reference
+    // circle, so the ruling is judged over the tolerance's model extent,
+    // `confusion / angular` from the apex, where it strays by 4.6 to 24
+    // confusions: the surfaces meet at the apex alone, by contract.
+    for case in &TANGENT_RULING_CASES {
+        let (tol, scale, plane, cone) = tangent_ruling_case(case);
+        let result = plane.intersect(&cone, tol);
+        assert!(result.curves().is_empty(), "scale {scale}");
+        assert_eq!(result.contact_points(), &[cone.apex()], "scale {scale}");
+        // Patches as far-reaching are judged the same way.
+        let model = tol.confusion / tol.angular;
+        let square = square_around(&plane, cone.apex(), model);
+        let face = cone.trimmed((0.0, TAU), (-model, model)).unwrap();
+        let result = square.intersect(&face, tol);
+        assert!(result.curves().is_empty(), "scale {scale}");
+        assert_eq!(result.contact_points().len(), 1, "scale {scale}");
+    }
+}
