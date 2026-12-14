@@ -13,8 +13,9 @@ use crate::operations::intersect::routing::closed_form::SurfaceKind;
 
 /// The section of a plane and a cone, in either order, each restricted to
 /// its side when trimmed, judged over the patches' reach; `None` for any
-/// other pair.
-#[inline]
+/// other pair. Always inlined: for concrete operands the match on the
+/// kinds folds away, and every other pair pays nothing.
+#[inline(always)]
 pub(super) fn plane_cone_over_patches(
     (first, first_side): (SurfaceKind<'_>, Option<Restriction<'_>>),
     (second, second_side): (SurfaceKind<'_>, Option<Restriction<'_>>),
@@ -22,17 +23,28 @@ pub(super) fn plane_cone_over_patches(
 ) -> Option<SurfaceSurfaceIntersection> {
     use ElementarySurface::{Cone as ConeKind, Plane as PlaneKind};
     use SurfaceKind::Elementary;
-    let (plane, plane_side, cone, cone_side) = match (first, second) {
+    match (&first, &second) {
         (Elementary(PlaneKind(plane)), Elementary(ConeKind(cone))) => {
-            (plane, first_side, cone, second_side)
+            plane_cone_section(plane, first_side, cone, second_side, tol)
         }
         (Elementary(ConeKind(cone)), Elementary(PlaneKind(plane))) => {
-            (plane, second_side, cone, first_side)
+            plane_cone_section(plane, second_side, cone, first_side, tol)
         }
-        _ => return None,
-    };
-    let reach = || patches_reach(&plane, plane_side, &cone, cone_side, tol);
-    plane_cone_within(&plane, &cone, reach, tol).into_family(tol)
+        _ => None,
+    }
+}
+
+/// The section of `plane` and `cone`, each restricted to its side when
+/// trimmed, judged over the patches' reach.
+fn plane_cone_section(
+    plane: &Plane,
+    plane_side: Option<Restriction<'_>>,
+    cone: &Cone,
+    cone_side: Option<Restriction<'_>>,
+    tol: Tolerance,
+) -> Option<SurfaceSurfaceIntersection> {
+    let reach = || patches_reach(plane, plane_side, cone, cone_side, tol);
+    plane_cone_within(plane, cone, reach, tol).into_family(tol)
 }
 
 /// How far from the cone's apex a point on both patches can lie: the
