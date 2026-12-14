@@ -50,6 +50,31 @@ the Python distribution are versioned in lockstep.
 
 ### Fixed
 
+- A line or a conic within a tolerance or so of a plane, a sphere, a
+  cylinder, a cone or a torus is now read by where it stays within the
+  tolerance (#525, ADR 0061). A segment, an arc or a piece of a parabola
+  or a hyperbola within the tolerance of the surface all along its range
+  is an overlap, where it was one or two crossings or a few points; one
+  that leaves the tolerance between five samples on the surface is no
+  longer an overlap; each stretch within the tolerance that the curve
+  leaves is one contact, at its crossing or where it comes nearest; and a
+  crossing just inside a range end, which the solver merged with its twin
+  just outside into a tangent point past the end and dropped, is found.
+  On a sweep of 39,600 curve–surface pairs placed within a few tolerances
+  of each other, 427 answers that no point of could be right are now
+  right, and no other answer changed from right to wrong.
+- Curve–surface and curve–curve answers no longer change when the shapes
+  and the tolerance are scaled together (#542, ADR 0051). Roots of the
+  substituted equations were merged within a band of the tolerance in the
+  units of the curve's parameter, a half-angle tangent or `eᵗ` on a conic,
+  and a line's tangent band grew with the distance of its vertex from the
+  parameter's origin; the leading coefficient of a parabola's or a
+  hyperbola's equation against a plane was compared with the angular
+  tolerance though it was not without unit. Roots now merge only within
+  their rounding or where the curve stays within the tolerance between
+  them, a distance. Of a sweep's 82 pairs whose answer changed under a
+  scale of `2¹⁰`, none now does.
+
 - `curve_3d_to_uv_within` maps a curve that touches the seam of a
   B-spline surface closed but not periodic, as a clamped pipe or swept
   surface whose first and last rows of poles coincide (#533). The inversion

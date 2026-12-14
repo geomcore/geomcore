@@ -372,7 +372,7 @@ impl IntersectExact<Torus> for Line {
         let t0 = -d.dot(self.origin() - torus.center());
         let coeffs = torus.equation().along_line(self.point_at(t0), d.vector());
         let touches = |s: f64| torus.contains(self.point_at(t0 + s), tol);
-        let mut hits: Vec<LineTorusHit> = roots_with_tangency(&coeffs, tol, touches)
+        let mut hits: Vec<LineTorusHit> = roots_with_tangency(&coeffs, touches)
             .iter()
             .filter_map(|r| {
                 let t = t0 + r.value;

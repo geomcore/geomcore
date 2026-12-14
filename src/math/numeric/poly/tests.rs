@@ -145,7 +145,7 @@ fn product(a: &[f64], b: &[f64]) -> Vec<f64> {
 }
 
 fn touching(coeffs: &[f64], touches: impl Fn(f64) -> bool) -> Vec<(f64, u32)> {
-    real_roots_touching(coeffs, 1e-9, touches)
+    real_roots_touching(coeffs, touches)
         .iter()
         .map(|r| (r.value, r.multiplicity))
         .collect()

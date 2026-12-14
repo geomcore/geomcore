@@ -307,3 +307,70 @@ pub fn surface_parameters_are_lengths(surface: &Surface) -> (bool, bool) {
         _ => (false, false),
     }
 }
+
+/// Pairs of a curve and a surface that stay within a fraction of the
+/// default tolerance of each other, in [`tilted_frame`]: a parabolic arc
+/// lying along a plane, a segment lying along a cylinder, both a few
+/// tenths of a tolerance off and turning by a few tenths over their
+/// range; and an arc of a circle passing half a tolerance outside a
+/// sphere. Their answers turned on thresholds in the units of a parameter,
+/// which change with the model's size (#525, #542).
+pub fn near_tolerance_curve_surface_pairs() -> Vec<(TrimmedCurve<Curve>, Surface)> {
+    let into_frame = Transform::between_frames(Frame::WORLD, tilted_frame());
+    let confusion = Tolerance::DEFAULT.confusion;
+    let place = |curve: Curve, first: f64, last: f64, surface: Surface| {
+        (
+            TrimmedCurve::new(curve.transformed(into_frame).unwrap(), first, last).unwrap(),
+            surface.transformed(into_frame).unwrap(),
+        )
+    };
+    // Points `apex + (t² / 2) x + t y`, `y` rising by 0.3 tolerances
+    // per unit of `t`: 0.2 to 0.8 tolerances above the plane over the arc.
+    let rise = 0.3 * confusion;
+    let parabola = Parabola::new(
+        Point::new(0.0, 0.0, 0.5 * confusion),
+        Vector::new(0.0, -rise, 1.0),
+        Vector::X,
+        0.5,
+    )
+    .unwrap();
+    let plane = Plane::from_frame(Frame::WORLD);
+    // From 0.2 to 0.8 tolerances outside the cylinder of radius 2.
+    let segment = Line::new(
+        Point::new(2.0 + 0.2 * confusion, 0.0, -1.0),
+        Vector::new(0.3 * confusion, 0.0, 1.0),
+    )
+    .unwrap();
+    let cylinder = Cylinder::new(Point::ORIGIN, Vector::Z, 2.0).unwrap();
+    // The circle of radius 2 about the origin passes half a tolerance
+    // outside the sphere at `(2, 0, 0)`.
+    let circle = Circle::new(Point::ORIGIN, Vector::Z, 2.0).unwrap();
+    let sphere = Sphere::new(Point::new(3.0, 0.0, 0.0), 1.0 - 0.5 * confusion).unwrap();
+    vec![
+        place(parabola.into(), -1.0, 1.0, plane.into()),
+        place(segment.into(), 0.0, 2.0, cylinder.into()),
+        place(circle.into(), -1.0, 1.0, sphere.into()),
+    ]
+}
+
+/// A circle and an ellipse passing half the default tolerance apart, in
+/// [`tilted_frame`]: the circle of radius 2 about the origin and the
+/// ellipse whose nearest vertex is half a tolerance beyond its point
+/// `(2, 0, 0)`.
+pub fn near_tolerance_curve_pairs() -> Vec<(Curve, Curve)> {
+    let into_frame = Transform::between_frames(Frame::WORLD, tilted_frame());
+    let confusion = Tolerance::DEFAULT.confusion;
+    let circle = Circle::new(Point::ORIGIN, Vector::Z, 2.0).unwrap();
+    let ellipse = Ellipse::new(
+        Point::new(5.0 + 0.5 * confusion, 0.0, 0.0),
+        Vector::Z,
+        Vector::X,
+        3.0,
+        1.0,
+    )
+    .unwrap();
+    vec![(
+        Curve::from(circle).transformed(into_frame).unwrap(),
+        Curve::from(ellipse).transformed(into_frame).unwrap(),
+    )]
+}

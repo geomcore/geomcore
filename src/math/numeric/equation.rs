@@ -51,22 +51,20 @@ impl QuadraticSolution {
 }
 
 /// Real roots of the ascending polynomial `poly` in a curve parameter,
-/// with geometric tangency. Roots come from [`real_roots`] (clustering
-/// within `tol.confusion` in parameter space); then every critical point
+/// with geometric tangency. Roots come apart wherever rounding tells them
+/// apart; then every critical point
 /// `t*` of `poly` where `touches(t*)` holds (the curve is within
 /// tolerance of the surface there) marks a grazing contact: the roots it
 /// connects merge into one root at `t*` counting them, and a complex pair
 /// beside it reports as a double root. This is what keeps exact
-/// tangencies tangent when input rounding splits their double root by
-/// more than the parameter band. See [`real_roots_touching`].
-///
-/// [`real_roots`]: super::poly::real_roots
+/// tangencies tangent when input rounding splits their double root, and
+/// what alone merges roots: the distance decides, in the model's units,
+/// whatever the parameter's (ADR 0051). See [`real_roots_touching`].
 pub(crate) fn roots_with_tangency(
     poly: &[f64],
-    tol: Tolerance,
     touches: impl Fn(f64) -> bool,
 ) -> InlineList<RealRoot, 4> {
-    real_roots_touching(poly, tol.confusion, touches)
+    real_roots_touching(poly, touches)
 }
 
 /// Midpoint `-b / (2a)` of the roots of `a*t^2 + b*t + c`, or 0 when the
@@ -84,15 +82,16 @@ pub(crate) fn quadratic_centre(a: f64, b: f64, tol: Tolerance) -> f64 {
 
 /// Solve `a*t^2 + b*t + c = 0`, classifying with `tol`.
 ///
-/// Near-zero `a` (against `tol.angular`, the coefficients being unit
-/// scale for unit-direction lines) falls back to the linear equation.
-/// Otherwise the root half-separation `sqrt(|disc|) / (2|a|)` decides:
-/// separations within `tol.confusion * (1 + |t0|)` of the double root,
-/// widened by the rounding-noise radius of the discriminant
-/// (`sqrt(4*eps*(b^2 + 4|ac|)) / (2|a|)`), report grazing contact; wider
-/// positive discriminants give two ordered roots, wider negative ones
-/// empty. The band grows with `|t0|`: callers whose parameter is an
-/// arbitrary offset (a line's) centre it first ([`quadratic_centre`]).
+/// Near-zero `a` (against `tol.angular`: callers give the quadratic of a
+/// unit-speed line, or one scaled to it, whose leading coefficient has no
+/// unit) falls back to the linear equation. Otherwise two roots apart by
+/// more than the rounding of the discriminant are two roots, ordered,
+/// and a negative discriminant beyond it is no root; within it, one
+/// double root. That is rounding alone: whether two roots apart are one
+/// contact is a distance, which the caller decides at the vertex with
+/// [`QuadraticSolution::touching_at`]. A band in the parameter would
+/// grow with the vertex's distance from the parameter's origin, and with
+/// the model's size where the parameter is not a length (ADR 0051).
 pub(crate) fn solve_quadratic(a: f64, b: f64, c: f64, tol: Tolerance) -> QuadraticSolution {
     if a.abs() <= tol.angular {
         if b.abs() <= tol.confusion {
@@ -102,9 +101,7 @@ pub(crate) fn solve_quadratic(a: f64, b: f64, c: f64, tol: Tolerance) -> Quadrat
     }
     let disc = b * b - 4.0 * a * c;
     let mid = -b / (2.0 * a);
-    let sep = disc.abs().sqrt() / (2.0 * a.abs());
-    let noise = (4.0 * f64::EPSILON * (b * b + 4.0 * (a * c).abs())).sqrt() / (2.0 * a.abs());
-    if sep <= tol.confusion * (1.0 + mid.abs()) + noise {
+    if disc.abs() <= 4.0 * f64::EPSILON * (b * b + 4.0 * (a * c).abs()) {
         QuadraticSolution::One(mid)
     } else if disc < 0.0 {
         QuadraticSolution::Empty
@@ -115,6 +112,34 @@ pub(crate) fn solve_quadratic(a: f64, b: f64, c: f64, tol: Tolerance) -> Quadrat
         let (r1, r2) = (q / a, c / q);
         QuadraticSolution::Two(r1.min(r2), r1.max(r2))
     }
+}
+
+/// The real roots of `a t² + b t + c`, however small `a` or `b`, with no
+/// classification by a tolerance: a curve nearly along a surface meets
+/// the surfaces at the tolerance from it far along it, where a fallback
+/// to the linear equation would drop the root. Roots apart by rounding
+/// alone are both kept.
+pub(crate) fn quadratic_roots(a: f64, b: f64, c: f64) -> InlineList<f64, 2> {
+    let mut roots = InlineList::new();
+    if a == 0.0 {
+        if b != 0.0 {
+            roots.push(-c / b);
+        }
+        return roots;
+    }
+    let discriminant = b * b - 4.0 * a * c;
+    if discriminant < 0.0 {
+        return roots;
+    }
+    // Cancellation-free: the larger root from `q`, the other from `c / q`.
+    let q = -0.5 * (b + discriminant.sqrt().copysign(b));
+    if q == 0.0 {
+        roots.push(0.0);
+        return roots;
+    }
+    roots.push(q / a);
+    roots.push(c / q);
+    roots
 }
 
 /// Solve `C*cos t + D*sin t + E = 0`, returning `(parameter, multiplicity)`.
@@ -164,7 +189,6 @@ pub(crate) fn solve_trig(
     c1: f64,
     d1: f64,
     e: f64,
-    tol: Tolerance,
     touches: impl Fn(f64) -> bool,
 ) -> InlineList<(f64, u32), 4> {
     use std::f64::consts::{FRAC_1_SQRT_2 as H, FRAC_PI_4, PI};
@@ -211,7 +235,7 @@ pub(crate) fn solve_trig(
         if t > PI { t - 2.0 * PI } else { t }
     };
     let mut out = InlineList::new();
-    for r in &roots_with_tangency(&q, tol, |u| touches(to_t(u))) {
+    for r in &roots_with_tangency(&q, |u| touches(to_t(u))) {
         out.push((to_t(r.value), r.multiplicity));
     }
     out.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
