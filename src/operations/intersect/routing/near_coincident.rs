@@ -213,12 +213,12 @@ fn distance_bound(
     // turned to any angle, the others' a half turn or mirrored.
     let align = |x2: &mut Vector, y2: &mut Vector, round: bool| {
         if round {
-            let normal = second.z_direction().vector();
-            let along = x1 - normal * x1.dot(normal);
+            let normal = second.z_direction();
+            let along = x1.component_perpendicular_to(normal);
             let length = along.magnitude();
             if length > 0.0 {
                 *x2 = along * (1.0 / length);
-                *y2 = normal.cross(*x2);
+                *y2 = normal.vector().cross(*x2);
             }
         }
         if y2.dot(y1) < 0.0 {
