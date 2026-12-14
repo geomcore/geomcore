@@ -213,6 +213,10 @@ fn test_parameter_maps_land_on_the_same_point_and_invert_themselves() {
 #[test]
 fn test_iso_curves_of_reversed_surfaces_follow_the_reversed_parametrization() {
     for surface in common::samples::surfaces() {
+        // An offset surface's iso curves are none of the crate's curves.
+        if matches!(surface, Surface::Offset(_)) {
+            continue;
+        }
         for reversed in reversals(&surface) {
             for parameters in PARAMETERS {
                 let (u, v) = in_domain(&reversed, parameters);

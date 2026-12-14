@@ -51,6 +51,7 @@ Surface = _Union[
     RevolutionSurface,
     BSplineSurface,
     BezierSurface,
+    OffsetSurface,
 ]
 
 # `help(geomcore.Curve)` shows these rather than `typing.Union`'s own

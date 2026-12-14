@@ -8,8 +8,8 @@ use crate::geometry::surfaces::ParametricSurface;
 use crate::geometry::surfaces::ReversibleSurface;
 use crate::geometry::surfaces::SurfaceCurvatures;
 use crate::geometry::surfaces::{
-    BSplineSurface, BezierSurface, Cone, Curve3DToUvError, Cylinder, ExtrusionSurface, Plane,
-    RevolutionSurface, Sphere, SurfaceIsoError, Torus, UvCurveTo3DError,
+    BSplineSurface, BezierSurface, Cone, Curve3DToUvError, Cylinder, ExtrusionSurface,
+    OffsetSurface, Plane, RevolutionSurface, Sphere, SurfaceIsoError, Torus, UvCurveTo3DError,
 };
 use crate::math::elementary::surface::{self as elementary, Turn};
 use crate::{Direction, Point, SurfaceProjection, Tolerance, Vector};
@@ -29,7 +29,8 @@ macro_rules! surface_variants {
             Extrusion(ExtrusionSurface),
             Revolution(RevolutionSurface),
             BSpline(BSplineSurface),
-            Bezier(BezierSurface)
+            Bezier(BezierSurface),
+            Offset(OffsetSurface)
         }
     };
     (@elementary $enum:ident, $($worker:ident)::+ ! $arguments:tt, $($others:tt)*) => {
@@ -78,7 +79,7 @@ pub(crate) use elementary_surface_dispatch;
 /// A [`BezierSurface`] is a variant of its own, intersected and boxed as
 /// the B-spline surface it is. An [`ExtrusionSurface`] or a
 /// [`RevolutionSurface`] holds its profile as a [`Curve`] and is
-/// intersected by the numeric search.
+/// intersected by the numeric search, as is an [`OffsetSurface`].
 ///
 /// Marked `#[non_exhaustive]`: further surface types join as variants
 /// without that being a breaking change.
@@ -118,6 +119,8 @@ pub enum Surface {
     BSpline(BSplineSurface),
     /// A [`BezierSurface`] surface.
     Bezier(BezierSurface),
+    /// An [`OffsetSurface`]: a basis surface moved along its normal.
+    Offset(OffsetSurface),
 }
 
 impl Surface {

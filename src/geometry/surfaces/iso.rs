@@ -17,6 +17,10 @@ pub enum SurfaceIsoError {
     /// The fixed parameter lies outside the bounds of a non-periodic
     /// B-spline direction.
     OutOfRange,
+    /// The iso curve is none of the crate's curve types: on an
+    /// [`OffsetSurface`](crate::OffsetSurface) it is the offset of the
+    /// basis's iso curve.
+    NotAnalytic,
 }
 
 impl fmt::Display for SurfaceIsoError {
@@ -26,6 +30,7 @@ impl fmt::Display for SurfaceIsoError {
             SurfaceIsoError::OutOfRange => {
                 "the fixed parameter is outside the bounds of a non-periodic direction"
             }
+            SurfaceIsoError::NotAnalytic => "the iso curve is none of the crate's curve types",
         };
         f.write_str(message)
     }

@@ -107,6 +107,12 @@ create_exception!(
 );
 create_exception!(
     geomcore,
+    SurfaceOffsetError,
+    GeomcoreError,
+    "A surface has no offset at the asked distance."
+);
+create_exception!(
+    geomcore,
     SurfaceIsoError,
     GeomcoreError,
     "An iso-parametric curve of a surface could not be extracted."
@@ -158,6 +164,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         py.get_type::<UvCurveTo3DApproximationError>(),
     )?;
     m.add("CurveOffset2DError", py.get_type::<CurveOffset2DError>())?;
+    m.add("SurfaceOffsetError", py.get_type::<SurfaceOffsetError>())?;
     m.add("SurfaceIsoError", py.get_type::<SurfaceIsoError>())?;
     m.add(
         "DiscretizationCriteriaError",
@@ -252,6 +259,7 @@ map_error!(ConstructionError:
     geomcore::CircleConstructionError,
     geomcore::EllipseConstructionError,
     geomcore::ExtrusionSurfaceConstructionError,
+    geomcore::OffsetSurfaceConstructionError,
     geomcore::HyperbolaConstructionError,
     geomcore::LineConstructionError,
     geomcore::ParabolaConstructionError,
@@ -279,6 +287,7 @@ map_error!(Curve3DToUvApproximationError: geomcore::Curve3DToUvApproximationErro
 map_error!(UvCurveTo3DError: geomcore::UvCurveTo3DError);
 map_error!(UvCurveTo3DApproximationError: geomcore::UvCurveTo3DApproximationError);
 map_error!(CurveOffset2DError: geomcore::CurveOffset2DError);
+map_error!(SurfaceOffsetError: geomcore::SurfaceOffsetError);
 map_error!(SurfaceIsoError: geomcore::SurfaceIsoError);
 map_error!(DiscretizationCriteriaError: geomcore::DiscretizationCriteriaError);
 

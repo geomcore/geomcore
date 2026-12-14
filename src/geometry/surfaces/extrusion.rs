@@ -301,18 +301,16 @@ impl ParametricSurface for ExtrusionSurface {
             (0, 0) => {
                 panic!("derivative: du + dv must be >= 1 (use point_at for the (0, 0) order)")
             }
-            (1, 0) | (2, 0) => self.profile.derivative(u, du),
+            (_, 0) => self.profile.derivative(u, du),
             (0, 1) => self.direction.vector(),
-            (1, 1) | (0, 2) => Vector::ZERO,
-            _ => {
-                panic!("derivative: order du={du}, dv={dv} is not supported (du + dv must be <= 2)")
-            }
+            _ => Vector::ZERO,
         }
     }
 
-    /// The extrusion surface evaluates up to `du + dv = 2`.
+    /// The extrusion surface evaluates every order, from its profile's
+    /// derivatives.
     fn highest_derivative_order(&self) -> u32 {
-        2
+        u32::MAX
     }
 
     fn u_bounds(&self) -> (f64, f64) {

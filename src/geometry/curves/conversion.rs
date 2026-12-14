@@ -37,7 +37,9 @@ pub enum BSplineConversionError {
     /// trimmed beyond `|u| ≈ 710`, a parabola beyond `|u| ≈ 1e154`), the
     /// range ends are so large that its knots round onto each other, or a
     /// quartic branch is trimmed so far out that its points, computed in
-    /// `f64`, lose more precision than its fit allows.
+    /// `f64`, lose more precision than its fit allows. Also the answer for
+    /// the offset of a surface other than an elementary one, which has no
+    /// exact B-spline form.
     NotRepresentable,
     /// A surface parameter range is NaN or empty (`first >= last`), longer
     /// than the period of a periodic direction, or leaves the bounds of a
@@ -49,7 +51,9 @@ impl fmt::Display for BSplineConversionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let message = match self {
             BSplineConversionError::Unbounded => "the curve or surface is unbounded",
-            BSplineConversionError::NotRepresentable => "the B-spline does not fit in f64",
+            BSplineConversionError::NotRepresentable => {
+                "the B-spline does not fit in f64, or the surface has no exact B-spline form"
+            }
             BSplineConversionError::InvalidRange => "the parameter range does not fit the surface",
         };
         f.write_str(message)

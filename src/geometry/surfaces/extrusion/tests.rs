@@ -185,10 +185,15 @@ fn test_derivatives_match_finite_differences() {
 }
 
 #[test]
-#[should_panic(expected = "du + dv must be <= 2")]
-fn test_eval_derivative_third_order_panics() {
-    let (_, surface, _) = cases().remove(0);
-    surface.derivative(0.0, 0.0, 2, 1);
+fn test_eval_derivative_of_every_order_follows_the_profile() {
+    for (_, surface, _) in cases() {
+        assert_eq!(surface.derivative(0.3, 0.7, 2, 1), Vector::ZERO);
+        assert_eq!(surface.derivative(0.3, 0.7, 0, 2), Vector::ZERO);
+        assert_eq!(
+            surface.derivative(0.3, 0.7, 3, 0),
+            surface.profile().derivative(0.3, 3)
+        );
+    }
 }
 
 #[test]

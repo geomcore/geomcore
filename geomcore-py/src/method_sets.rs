@@ -1260,6 +1260,27 @@ macro_rules! surface {
                 curve_classes::to_py(py, Curve::from(curve))
             }
 
+            /// The offset at the signed `distance` along the unit normal,
+            /// the direction of `Su × Sv`, at the same parameters:
+            /// `offset(d).point_at(u, v)` is `point_at(u, v) + d *
+            /// normal(u, v)`. A plane, cylinder, cone, sphere or torus
+            /// offsets exactly to the same class (a radius changes by `±d`,
+            /// a cone's apex moves along its axis); every other surface to
+            /// an `OffsetSurface`, and the offset of an `OffsetSurface`
+            /// adds the distances. Raises `SurfaceOffsetError` for a
+            /// non-finite distance, and when a cylinder's, sphere's or
+            /// torus's tube radius would end at or below `tol.confusion`.
+            #[pyo3(signature = (distance, tol = None))]
+            fn offset(
+                &self,
+                py: Python<'_>,
+                distance: f64,
+                tol: Option<ToleranceArgument>,
+            ) -> PyResult<Py<PyAny>> {
+                let offset = self.0.offset(distance, tolerance(tol)).map_err(python_error)?;
+                $crate::arguments::surface_classes::to_py(py, geomcore::Surface::from(offset))
+            }
+
             /// The image of the surface under `transform`, parametrized by
             /// the image of its parametrization: a parameter that is a
             /// length scales with the transform. Raises
@@ -1392,7 +1413,8 @@ macro_rules! sided_surface_evaluation {
                 u_side: PySide,
                 v_side: PySide,
             ) -> PyResult<PyVector> {
-                check_surface_order(&self.0, du, dv)?;
+                // The sided path stops at the second order.
+                $crate::check_order_up_to(du, dv, 2)?;
                 let (u_side, v_side) = (u_side.into(), v_side.into());
                 Ok(PyVector(self.0.derivative_sided(u, v, du, dv, u_side, v_side)))
             }
@@ -1433,4 +1455,5 @@ impl SurfacePointExtrema for Sphere {}
 impl SurfacePointExtrema for Torus {}
 impl SurfacePointExtrema for ExtrusionSurface {}
 impl SurfacePointExtrema for RevolutionSurface {}
+impl SurfacePointExtrema for geomcore::OffsetSurface {}
 impl SurfacePointExtrema for TrimmedSurface {}

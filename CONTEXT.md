@@ -60,8 +60,8 @@ The largest distance between a 3D curve and the surface over its UV curve at the
 _Avoid_: same-parameter error, SameParameter
 
 **Offset**:
-The surface at a signed distance along another surface's normal. It is an operation, not a stored shape: an elementary surface's offset is elementary, and other surfaces have none yet (ADR 0016).
-_Avoid_: shell, thickening
+The surface at a signed distance along another surface's unit normal, `S(u, v) + d N(u, v)` at the same parameters, a positive distance on the side the normal points to. An elementary surface's offset is an elementary surface of its type; any other surface's is an **offset surface**, `OffsetSurface`, which stores the basis and the distance (ADR 0016, ADR 0059). Where `d κ ≥ 1` for a principal curvature `κ` of the basis, the offset **folds**: it stops and turns back, and a projection onto it there is undefined.
+_Avoid_: shell, thickening, parallel surface
 
 **Offset curve**:
 The 2D curve at a signed distance along another 2D curve's left normal, `c(t) + d n(t)`, a positive distance on the side a positive curvature turns toward. A line's is a line and a circle's a circle, exactly; any other curve's is one B-spline within a deviation, at the same parameter, from `offset` (ADR 0056). Where `|d|` passes the radius of curvature on its side, the offset has a **cusp**, where it stops and turns back, and a loop between two cusps; the result reports the cusps' parameters and keeps the loops.

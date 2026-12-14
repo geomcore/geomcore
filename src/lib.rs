@@ -183,11 +183,11 @@ pub use geometry::fit::{CircleFit, CircleFit2D, CylinderFit, Fit, FitError, Plan
 pub use geometry::surfaces::{
     BSplineSurface, BezierSurface, Cone, ConeConstructionError, Curve3DToUvError, Cylinder,
     CylinderConstructionError, ElementarySurface, ExtrusionSurface,
-    ExtrusionSurfaceConstructionError, ParametricSurface, Plane, PlaneConstructionError,
-    ReversibleSurface, RevolutionSurface, RevolutionSurfaceConstructionError, Sphere,
-    SphereConstructionError, Surface, SurfaceCurvatures, SurfaceIsoError, Torus,
-    TorusConstructionError, TrimmedSurface, TrimmedSurfaceConstructionError,
-    UvCurveTo3DApproximationError, UvCurveTo3DError,
+    ExtrusionSurfaceConstructionError, OffsetSurface, OffsetSurfaceConstructionError,
+    ParametricSurface, Plane, PlaneConstructionError, ReversibleSurface, RevolutionSurface,
+    RevolutionSurfaceConstructionError, Sphere, SphereConstructionError, Surface,
+    SurfaceCurvatures, SurfaceIsoError, Torus, TorusConstructionError, TrimmedSurface,
+    TrimmedSurfaceConstructionError, UvCurveTo3DApproximationError, UvCurveTo3DError,
 };
 pub use geometry::surfaces::{
     Curve3DToUvApproximationError, curve_3d_to_uv_within, uv_curve_to_3d_within,
@@ -230,5 +230,7 @@ pub use operations::intersect::{
 };
 pub use operations::intersect::{Intersect, IntersectExact};
 pub use operations::intersect::{intersect_curve_curve, intersect_curve_surface};
-pub use operations::offset::{CurveOffset2D, CurveOffset2DError, Offset2D};
+pub use operations::offset::{
+    CurveOffset2D, CurveOffset2DError, Offset, Offset2D, SurfaceOffsetError,
+};
 pub use operations::projection::{CurveProjection, CurveProjection2D, SurfaceProjection};

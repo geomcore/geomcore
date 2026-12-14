@@ -92,6 +92,9 @@ class UvCurveTo3DApproximationError(GeomcoreError):
 class CurveOffset2DError(GeomcoreError):
     """A 2D curve has no offset at the asked distance within the asked deviation."""
 
+class SurfaceOffsetError(GeomcoreError):
+    """A surface has no offset at the asked distance."""
+
 class SurfaceIsoError(GeomcoreError):
     """An iso-parametric curve of a surface could not be extracted."""
 
@@ -3675,6 +3678,7 @@ Surface = (
     | RevolutionSurface
     | BSplineSurface
     | BezierSurface
+    | OffsetSurface
 )
 
 _UIsoCurveType = TypeVar("_UIsoCurveType", covariant=True)
@@ -4051,6 +4055,20 @@ class _SurfaceMethods(_ParametricSurfaceMethods, Generic[_UIsoCurveType, _VIsoCu
     def v_reversed_parameter(self, v: float) -> float:
         """Maps `v` onto the `reversed_v()` surface: the `v` parameter
         of the same point there.
+        """
+    def offset(
+        self, distance: float, tol: Optional[_ToleranceLike] = None
+    ) -> Surface:
+        """The offset at the signed `distance` along the unit normal,
+        the direction of `Su × Sv`, at the same parameters:
+        `offset(d).point_at(u, v)` is `point_at(u, v) + d *
+        normal(u, v)`. A plane, cylinder, cone, sphere or torus
+        offsets exactly to the same class (a radius changes by `±d`,
+        a cone's apex moves along its axis); every other surface to
+        an `OffsetSurface`, and the offset of an `OffsetSurface`
+        adds the distances. Raises `SurfaceOffsetError` for a
+        non-finite distance, and when a cylinder's, sphere's or
+        torus's tube radius would end at or below `tol.confusion`.
         """
     def u_iso(self, u: float) -> _UIsoCurveType:
         """The `u` isoparametric curve at `u`, parametrized by `v` like
@@ -4685,6 +4703,32 @@ class BezierSurface(
         """The surface with its `v` degree raised by `amount` (same shape)."""
 
 @final
+class OffsetSurface(_SurfaceMethods[Curve, Curve]):
+    """A basis surface moved by a signed distance along its unit normal, at
+    the basis's parameters: `point_at(u, v)` is
+    `basis.point_at(u, v) + distance * basis.normal(u, v)`. What `offset`
+    returns for a B-spline, Bézier, extrusion or revolution surface, whose
+    offset is none of the other classes.
+
+    The bounds, periods and closedness are the basis's; derivatives go up
+    to the second order. Where the distance reaches a radius of curvature
+    of the basis on the side it moves to, the offset folds: evaluation goes
+    on through it, but `project_point` there gives NaN parameters, point
+    and distance rather than a point that is not the closest. The
+    isoparametric curves raise `SurfaceIsoError`: none of the curve
+    classes holds them. Intersections run the numeric search.
+    """
+    def __repr__(self) -> str: ...
+    __hash__: ClassVar[None]  # type: ignore[assignment]
+    def __new__(
+        cls, basis: _SurfaceMethods[Any, Any], distance: float
+    ) -> OffsetSurface: ...
+    def basis(self) -> Surface:
+        """The basis surface, never itself an `OffsetSurface`."""
+    def distance(self) -> float:
+        """The signed distance along the basis's normal."""
+
+@final
 class TrimmedSurface(_ParametricSurfaceMethods):
     """A surface restricted to a parameter rectangle `u_range` by `v_range`
     of a basis surface: the patch a face of a model lies on. Geometry only,
@@ -4782,6 +4826,7 @@ __all__ = [
     "UvCurveTo3DError",
     "UvCurveTo3DApproximationError",
     "CurveOffset2DError",
+    "SurfaceOffsetError",
     "SurfaceIsoError",
     "DiscretizationCriteriaError",
     "Point",
@@ -4865,6 +4910,7 @@ __all__ = [
     "RevolutionSurface",
     "BSplineSurface",
     "BezierSurface",
+    "OffsetSurface",
     "TrimmedSurface",
     "curve_3d_to_uv_within",
     "uv_curve_to_3d_within",

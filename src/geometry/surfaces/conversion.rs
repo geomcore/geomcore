@@ -779,6 +779,7 @@ impl Surface {
             Surface::BSpline(s) => Ok(s.clone()),
             Surface::Bezier(s) => Ok(s.to_bspline()),
             Surface::Extrusion(_) => Err(BSplineConversionError::Unbounded),
+            Surface::Offset(_) => Err(BSplineConversionError::NotRepresentable),
             Surface::Revolution(s) => s.to_bspline_patch(s.u_bounds(), s.v_bounds()),
             _ => self
                 .as_elementary()

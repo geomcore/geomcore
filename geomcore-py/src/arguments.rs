@@ -115,6 +115,7 @@ shape_classes! {
         Revolution => PyRevolutionSurface,
         BSpline => PyBSplineSurface,
         Bezier => PyBezierSurface,
+        Offset => PyOffsetSurface,
     }
 }
 

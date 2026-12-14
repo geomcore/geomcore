@@ -11,6 +11,26 @@ the Python distribution are versioned in lockstep.
 
 ### Added
 
+- Surfaces offset (#538). `offset(distance, tol)`, of the new `Offset`
+  trait and on every Python surface class, moves each point by the signed
+  distance along the unit normal, at the same parameters. A plane moves
+  along its normal, a cylinder or a sphere changes its radius, a torus its
+  minor radius, and a cone moves its apex along its axis, each exactly and
+  of its own type; a radius at or below the confusion tolerance is refused
+  with `SurfaceOffsetError::NonPositiveRadius`. A B-spline, Bézier,
+  extrusion or revolution surface offsets to the new `OffsetSurface`, a
+  `Surface` variant holding the basis and the distance, which a reader can
+  also build from a file's offset surface. It evaluates, with first and
+  second derivatives, normals and curvatures; its domain is the basis's;
+  it projects a point through the basis's projection, and gives NaN past a
+  fold, where the distance reaches a radius of curvature; and it is
+  intersected and mapped to and from UV curves within a deviation through
+  the numeric paths. The offset of an offset adds the distances (ADR 0059).
+- B-spline, Bézier, extrusion and revolution surfaces evaluate
+  derivatives of every order (#538), where they stopped at the second:
+  `highest_derivative_order` is `u32::MAX` on every surface but the
+  offset surface.
+
 - `curve_3d_to_uv` maps a curve along an iso-curve of a B-spline or
   Bézier surface (#537): the surface's own `u_iso` and `v_iso`, a piece of
   one, or a ruling of a surface of degree 1 in one direction. Its
@@ -21,6 +41,12 @@ the Python distribution are versioned in lockstep.
   through them against the curve, across the seam of a closed or periodic
   surface too. It used to be refused, and `curve_3d_to_uv_within` gave a
   B-spline of degree 5 instead.
+
+### Changed
+
+- Breaking in Rust: `SurfaceIsoError` gains `NotAnalytic`, which an
+  offset surface's `u_iso` and `v_iso` raise (#538). `Surface::to_bspline`
+  of an offset surface gives `BSplineConversionError::NotRepresentable`.
 
 ### Fixed
 

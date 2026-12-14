@@ -56,6 +56,9 @@ src/
 │   │   │                            profile geometry they share (ADR 0016)
 │   │   ├── trimmed.rs               TrimmedSurface: a basis surface over a u range and
 │   │   │                            a v range (ADR 0039)
+│   │   ├── offset.rs                OffsetSurface: a basis surface moved along its
+│   │   │                            normal, the offset of a non-elementary surface
+│   │   │                            (ADR 0059)
 │   │   ├── iso.rs                   helpers shared by the iso curves (u_iso, v_iso)
 │   │   ├── uv_curve.rs              UV curves to and from 3D curves (ADR 0030,
 │   │   │                            0031); uv_curve/to_curve.rs is the pair table
@@ -141,7 +144,10 @@ src/
 │   │                        Completeness, InlineOrHeapList
 │   ├── offset/          Offset2D: the offset of a 2D curve, exact for lines and
 │   │                    circles, within a deviation otherwise, with its cusps
-│   │                    (ADR 0056); offset/approximation.rs its Hermite spans
+│   │                    (ADR 0056); offset/approximation.rs its Hermite spans;
+│   │                    offset/surfaces.rs Offset, the offset of a surface, of
+│   │                    its own type when elementary, an OffsetSurface
+│   │                    otherwise (ADR 0059)
 │   └── projection.rs    results of point projection (CurveProjection, …)
 │
 ├── bounding_box/        HasBoundingBox and HasBoundingBox2D, the queries that ask a

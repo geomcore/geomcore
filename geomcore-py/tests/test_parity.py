@@ -108,6 +108,7 @@ def _surfaces():
             1, 1, patch, [0.0, 1.0], [2, 2], [0.0, 1.0], [2, 2], False, False
         ),
         geomcore.BezierSurface(1, 1, patch),
+        geomcore.OffsetSurface(geomcore.BezierSurface(1, 1, patch), 0.1),
     ]
 
 
@@ -652,6 +653,11 @@ def _middle(bounds):
 def test_every_surface_gives_its_isoparametric_curves():
     for surface in _surfaces():
         u, v = _middle(surface.u_bounds()), _middle(surface.v_bounds())
+        if isinstance(surface, geomcore.OffsetSurface):
+            # The offset of a curve on a surface is none of the curve classes.
+            with pytest.raises(geomcore.SurfaceIsoError):
+                surface.u_iso(u)
+            continue
         on_surface = surface.point_at(u, v)
         for curve, parameter in ((surface.u_iso(u), v), (surface.v_iso(v), u)):
             assert type(curve).__name__ in _CURVE_CLASSES, type(surface).__name__
