@@ -918,6 +918,10 @@ conic_conic!(
 /// leaves a quadratic; `trig_scale(a, b)`, for a circle or ellipse of
 /// semi-axes `a` and `b`, says whether it leaves a first-order
 /// trigonometric equation and its scale.
+// Inlined into each solver, as it was before the stretch reader made
+// `intersect_conic_quadric_in` larger: outlined, a parabola against a
+// plane paid 6% for its call and the closure it takes.
+#[inline(always)]
 fn section_candidates<C: Conic>(
     conic: &C,
     section: ImplicitConic,
