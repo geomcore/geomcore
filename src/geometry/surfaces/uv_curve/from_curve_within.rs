@@ -19,7 +19,18 @@
 //! the UV curve sampled along the curve before the spans are built, each
 //! sample predicted from the one before and its derivative. So the UV curve
 //! crosses a seam without a jump, and a closed curve around a cylinder
-//! ends one period from where it starts.
+//! ends one period from where it starts. A direction closed but not
+//! periodic, as a clamped B-spline surface whose first and last rows of
+//! poles coincide, is lifted the same way with its span as period, the
+//! lift then moved by whole spans so that it lies across the domain, and
+//! read back into the domain where the surface is evaluated (#533).
+//!
+//! At an end of the curve on a singular point of the parametrization, a
+//! sphere's pole, a cone's apex or a collapsed side of a B-spline, the
+//! inversion's free coordinate is any: the UV curve takes its limit from
+//! inside the curve there. An end within reach of such a point, the iso
+//! curve through it shorter than the confusion distance or a share of the
+//! asked deviation, is read as on it (#534).
 
 use std::fmt;
 
@@ -49,13 +60,37 @@ const LIFT_SAMPLE_COUNT: usize = 128;
 /// is read there, not as a limit from a side the pole may lie on.
 const SINGULAR_SHARE: f64 = 1e-24;
 
-/// The share of the curve's range, inside a breakpoint, at which the UV
+/// The shares of the curve's range, inside a breakpoint, at which the UV
 /// curve's jet is read where the parametrization is singular there, and
-/// carried back to the breakpoint along its Taylor series. Its error is
-/// of the order of the cube of the step; the inversion's own error does not
-/// grow as the step shrinks, as the step's powers balance the
-/// conditioning, which degrades as the distance to the singular point.
-const LIMIT_STEP_SHARE: f64 = 1e-4;
+/// carried back to the breakpoint along its Taylor series: the first whose
+/// point is clear of the singular point, else the largest. Its error is of
+/// the order of the cube of the step. In 3D the inversion's own error does
+/// not grow as the step shrinks, as the step's powers balance the
+/// conditioning, which degrades as the distance to the singular point; but
+/// the free coordinate the inversion gives there does, which a short curve
+/// meets at the first share.
+const LIMIT_STEP_SHARES: [f64; 4] = [1e-4, 1e-3, 1e-2, 1e-1];
+
+/// A reading inside a singular point is clear of it when the iso curve
+/// through it reaches farther than this many times the singular reach. On
+/// a rational B-spline's collapsed side, read nearer, the free coordinate
+/// came out 6e-3 from its limit (#534).
+const LIMIT_CLEARANCE: f64 = 16.0;
+
+/// An end of the curve is read on a singular point of the parametrization
+/// when the iso curve through its inversion is within this share of the
+/// farthest the curve may be from the surface, or within the confusion
+/// distance, of the end's point. The end's image then moves by about the
+/// iso curve's extent, which the span's budget absorbs.
+const SINGULAR_REACH_SHARE: f64 = 0.25;
+
+/// The intervals at which an iso curve is sampled for its extent.
+const ISO_EXTENT_INTERVALS: usize = 8;
+
+/// The Newton steps toward the singular point beside an end of the curve.
+/// The iso curve's speed is linear across a cone's apex and a collapsed
+/// side of a B-spline to first order, and its root is near.
+const SINGULAR_POINT_STEPS: usize = 3;
 
 /// Error returned when a 3D curve has no UV curve within the asked
 /// deviation.
@@ -134,7 +169,15 @@ impl std::error::Error for Curve3DToUvApproximationError {}
 /// same point, gets a steep turn of `u` there that holds the deviation.
 /// At a breakpoint on such a point, as where a meridian starts or ends at
 /// a pole, the UV curve takes the limit of `u` from inside the curve: a
-/// meridian keeps its own `u` up to the pole.
+/// meridian keeps its own `u` up to the pole. An end of the curve within
+/// `tol.confusion` of such a point, or an eighth of `max_deviation`, is
+/// read on it, as an imported edge ending at a pole seldom ends exactly
+/// there. Along a direction closed but not periodic, as around a clamped
+/// B-spline pipe whose first and last rows of poles coincide, the UV
+/// curve is continuous across the seam as on a periodic surface: a curve
+/// along the seam keeps one side, one around the closed direction runs
+/// from one bound to the other, and one across the seam leaves the domain
+/// by a part of one span.
 ///
 /// The UV curve is one non-rational, non-periodic B-spline of degree 5
 /// over the 3D curve's bounds, in its parameter, C² except at a knot where
@@ -211,6 +254,61 @@ where
     Ok(CurveApproximation2D::new(curve, deviation, false))
 }
 
+/// One direction of the surface's parameters, as the lift reads it.
+#[derive(Clone, Copy)]
+struct ParameterDirection {
+    bounds: (f64, f64),
+    /// The shift of the parameter that leaves the surface's point in
+    /// place: the period, or the span of a direction closed but not
+    /// periodic.
+    wrap: Option<f64>,
+    /// Whether the direction is closed but not periodic, so the surface
+    /// does not read a parameter outside its bounds by its period itself.
+    closed_not_periodic: bool,
+}
+
+impl ParameterDirection {
+    fn new(bounds: (f64, f64), period: Option<f64>, closed: bool) -> Self {
+        let span = bounds.1 - bounds.0;
+        let closed_not_periodic = period.is_none() && closed && span.is_finite() && span > 0.0;
+        ParameterDirection {
+            bounds,
+            wrap: period.or(closed_not_periodic.then_some(span)),
+            closed_not_periodic,
+        }
+    }
+
+    /// `value` moved by whole wraps to be nearest `target`.
+    fn nearest(&self, value: f64, target: f64) -> f64 {
+        match self.wrap {
+            Some(wrap) => value + wrap * ((target - value) / wrap).round(),
+            None => value,
+        }
+    }
+
+    /// `value` read back into the bounds of a direction closed but not
+    /// periodic, where the surface is evaluated.
+    fn on_domain(&self, value: f64) -> f64 {
+        let (low, high) = self.bounds;
+        if !self.closed_not_periodic || (low..=high).contains(&value) {
+            return value;
+        }
+        low + (value - low).rem_euclid(high - low)
+    }
+}
+
+/// The UV curve read a step inside a singular point, for its limit there.
+struct InsideReading {
+    /// The signed step from the singular point.
+    step: f64,
+    uv: Point2D,
+    first_derivative: Vector2D,
+    second_derivative: Vector2D,
+    /// Whether the reading is still too near the singular point for the
+    /// inversion's free coordinate to be trusted.
+    near_singular_point: bool,
+}
+
 /// A sample of the lift: the UV curve at `parameter`, and its derivative
 /// there unless the surface's parametrization is singular.
 #[derive(Clone, Copy)]
@@ -227,10 +325,16 @@ struct Inversion<'a, S: ?Sized, C: ?Sized> {
     /// The B-spline the curve evaluates, for its one-sided derivatives at
     /// its knots.
     spline: Option<&'a BSplineCurve>,
-    /// The curve's first bound.
+    /// The curve's bounds.
     first: f64,
+    last: f64,
+    /// The surface's `u` and `v` directions.
+    directions: [ParameterDirection; 2],
     /// The farthest the curve may be from the surface.
     farthest: f64,
+    /// The largest extent of an iso curve through an end of the curve at
+    /// which the end is read on a singular point.
+    singular_reach: f64,
     /// The asked deviation, the farthest the curve may be from the surface
     /// where the projection snaps its distance to zero.
     max_deviation: f64,
@@ -254,12 +358,30 @@ where
         max_deviation: f64,
         tol: Tolerance,
     ) -> Result<Self, Curve3DToUvApproximationError> {
+        let farthest = max_deviation / SAMPLING_MARGIN;
         let mut inversion = Inversion {
             surface,
             curve,
             spline: curve.as_bspline(),
             first,
-            farthest: max_deviation / SAMPLING_MARGIN,
+            last,
+            directions: [
+                ParameterDirection::new(
+                    surface.u_bounds(),
+                    surface.u_period(),
+                    surface.is_u_closed(tol),
+                ),
+                ParameterDirection::new(
+                    surface.v_bounds(),
+                    surface.v_period(),
+                    surface.is_v_closed(tol),
+                ),
+            ],
+            farthest,
+            singular_reach: tol
+                .confusion
+                .max(SINGULAR_REACH_SHARE * farthest)
+                .min(0.5 * farthest),
             max_deviation,
             tol,
             lift: Vec::with_capacity(LIFT_SAMPLE_COUNT + 1),
@@ -298,7 +420,11 @@ where
                 }
                 Err(error) => return Err(error),
             };
-            let velocity = inversion.uv_derivatives(parameter, uv, Side::Above);
+            let velocity = if inversion.singular_end(parameter, uv).is_some() {
+                None
+            } else {
+                inversion.uv_derivatives(parameter, uv, Side::Above)
+            };
             inversion.lift.push(LiftSample {
                 parameter,
                 uv,
@@ -308,7 +434,112 @@ where
         if collapsed {
             return Err(Curve3DToUvApproximationError::Collapsed);
         }
+        inversion.center_lift();
         Ok(inversion)
+    }
+
+    /// Moves the lift by whole spans along each direction closed but not
+    /// periodic so that the middle of its range lies in the domain: a
+    /// curve that starts or ends on the seam then keeps the side of its
+    /// interior, and one around the closed direction runs across the
+    /// domain, not one span beside it.
+    fn center_lift(&mut self) {
+        for (index, direction) in self.directions.into_iter().enumerate() {
+            let (Some(span), true) = (direction.wrap, direction.closed_not_periodic) else {
+                continue;
+            };
+            let coordinate = |sample: &LiftSample| [sample.uv.x, sample.uv.y][index];
+            let (low, high) = self
+                .lift
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), sample| {
+                    (low.min(coordinate(sample)), high.max(coordinate(sample)))
+                });
+            let middle = 0.5 * (low + high);
+            let (first, last) = direction.bounds;
+            if (first..=last).contains(&middle) {
+                continue;
+            }
+            let shift = -span * ((middle - first) / span).floor();
+            for sample in &mut self.lift {
+                if index == 0 {
+                    sample.uv.x += shift;
+                } else {
+                    sample.uv.y += shift;
+                }
+            }
+        }
+    }
+
+    /// `uv` read back into the domain where a direction is closed but not
+    /// periodic, for the surface to evaluate.
+    fn on_domain(&self, uv: Point2D) -> Point2D {
+        Point2D::new(
+            self.directions[0].on_domain(uv.x),
+            self.directions[1].on_domain(uv.y),
+        )
+    }
+
+    /// The direction whose iso curve collapses where the inversion `uv` of
+    /// the end `t` of the curve lies within reach of a singular point of
+    /// the parametrization; `None` at any other parameter or point.
+    fn singular_end(&self, t: f64, uv: Point2D) -> Option<usize> {
+        if t == self.first || t == self.last {
+            self.collapsed_direction(uv, self.singular_reach)
+        } else {
+            None
+        }
+    }
+
+    /// The direction, `0` for `u`, along which the iso curve through the
+    /// point at `uv`, sampled across that direction's bounds, stays within
+    /// `singular_reach` of the point, as a parallel near a sphere's pole
+    /// does: the point lies within reach of a singular point.
+    fn collapsed_direction(&self, uv: Point2D, reach: f64) -> Option<usize> {
+        let uv = self.on_domain(uv);
+        let point = self.surface.point_at(uv.x, uv.y);
+        (0..2).find(|&index| {
+            let (low, high) = self.directions[index].bounds;
+            (low.is_finite() && high.is_finite())
+                && (0..=ISO_EXTENT_INTERVALS).all(|k| {
+                    let along = low + (high - low) * (k as f64 / ISO_EXTENT_INTERVALS as f64);
+                    let sample = if index == 0 {
+                        self.surface.point_at(along, uv.y)
+                    } else {
+                        self.surface.point_at(uv.x, along)
+                    };
+                    sample.distance(point) <= reach
+                })
+        })
+    }
+
+    /// The shift from the curve's point at `t` to the singular point near
+    /// its inversion `uv`, where the iso curve along `collapsed` shrinks
+    /// to a point; zero when that point is not found within reach. The
+    /// other coordinate is moved by Newton steps to where the iso curve's
+    /// speed `|S_w|` vanishes, its derivative across being
+    /// `S_w · S_uv / |S_w|`: exactly linear at a cone's apex.
+    fn shift_to_singular_point(&self, t: f64, uv: Point2D, collapsed: usize) -> Vector {
+        let across = 1 - collapsed;
+        let mut uv = [self.on_domain(uv).x, self.on_domain(uv).y];
+        let (low, high) = self.directions[across].bounds;
+        for _ in 0..SINGULAR_POINT_STEPS {
+            let (_, first_derivatives, [_, mixed, _]) =
+                self.surface.second_derivatives(uv[0], uv[1]);
+            let along = first_derivatives[collapsed];
+            let speed = along.magnitude();
+            let slope = along.dot(mixed) / speed;
+            if speed == 0.0 || !slope.is_finite() || slope == 0.0 {
+                break;
+            }
+            uv[across] = (uv[across] - speed / slope).clamp(low, high);
+        }
+        let shift = self.surface.point_at(uv[0], uv[1]) - self.curve.point_at(t);
+        if shift.magnitude() <= 2.0 * self.singular_reach {
+            shift
+        } else {
+            Vector::ZERO
+        }
     }
 
     /// The `(u, v)` of `point` on the surface, moved by whole periods to
@@ -340,13 +571,9 @@ where
         let Some(predicted) = predicted else {
             return Ok(uv);
         };
-        let nearest = |value: f64, target: f64, period: Option<f64>| match period {
-            Some(period) => value + period * ((target - value) / period).round(),
-            None => value,
-        };
         Ok(Point2D::new(
-            nearest(uv.x, predicted.x, self.surface.u_period()),
-            nearest(uv.y, predicted.y, self.surface.v_period()),
+            self.directions[0].nearest(uv.x, predicted.x),
+            self.directions[1].nearest(uv.y, predicted.y),
         ))
     }
 
@@ -354,12 +581,22 @@ where
     /// or the one after where that sample is at a singular point: its `u`
     /// at a pole is any, and predicts nothing.
     fn uv_at(&self, t: f64) -> Result<Point2D, Curve3DToUvApproximationError> {
+        self.shifted_uv_at(t, Vector::ZERO)
+    }
+
+    /// The UV curve's point at `t` of the curve moved by `shift`, as
+    /// [`uv_at`](Self::uv_at) reads it.
+    fn shifted_uv_at(
+        &self,
+        t: f64,
+        shift: Vector,
+    ) -> Result<Point2D, Curve3DToUvApproximationError> {
         let after = self.lift.partition_point(|sample| sample.parameter <= t);
         let mut sample = self.lift[after.saturating_sub(1)];
         if sample.velocity.is_none() && after < self.lift.len() {
             sample = self.lift[after];
         }
-        self.inverted(self.curve.point_at(t), Some(sample.predict(t)))
+        self.inverted(self.curve.point_at(t) + shift, Some(sample.predict(t)))
     }
 
     /// The UV curve's first and second derivatives at `t`, at its point
@@ -370,6 +607,7 @@ where
             Some(spline) => spline.second_derivatives_sided(t, side),
             None => self.curve.second_derivatives(t),
         };
+        let uv = self.on_domain(uv);
         let (_, [su, sv], [suu, suv, svv]) = self.surface.second_derivatives(uv.x, uv.y);
         let (g11, g12, g22) = (su.dot(su), su.dot(sv), sv.dot(sv));
         let determinant = g11 * g22 - g12 * g12;
@@ -394,19 +632,32 @@ where
     /// The UV curve's point and first two derivatives at `t`, where the
     /// surface's parametrization is singular, as their limit from the side
     /// `side`: read a short step inside, where it is not, and carried back
-    /// to `t` along their Taylor series. Refused when the parametrization
-    /// is singular there too, as when the curve stops at the point.
+    /// to `t` along their Taylor series. The step grows, up to the largest
+    /// share, while its point is still near the singular point. The curve
+    /// is read moved by `shift`, which brings an end beside the singular
+    /// point onto it. Refused when the parametrization is singular at the
+    /// step's point, as when the curve stops at the point.
     fn limit(
         &self,
         t: f64,
         side: Side,
+        shift: Vector,
     ) -> Result<(Point2D, Vector2D, Vector2D), Curve3DToUvApproximationError> {
-        let step = self.limit_step(t, side);
-        let near = t + step;
-        let uv = self.uv_at(near)?;
-        let (first_derivative, second_derivative) = self
-            .uv_derivatives(near, uv, side)
-            .ok_or(Curve3DToUvApproximationError::SingularParametrization)?;
+        let [smallest, larger @ ..] = LIMIT_STEP_SHARES;
+        let mut reading = self.read_inside(t, side, smallest, shift)?;
+        for share in larger {
+            if !reading.near_singular_point {
+                break;
+            }
+            reading = self.read_inside(t, side, share, shift)?;
+        }
+        let InsideReading {
+            step,
+            uv,
+            first_derivative,
+            second_derivative,
+            ..
+        } = reading;
         Ok((
             uv - step * first_derivative + (0.5 * step * step) * second_derivative,
             first_derivative - step * second_derivative,
@@ -414,13 +665,39 @@ where
         ))
     }
 
+    /// The UV curve of the curve moved by `shift`, read `share` of the
+    /// curve's range inside `t` on the side `side`; refused where the
+    /// parametrization is singular there.
+    fn read_inside(
+        &self,
+        t: f64,
+        side: Side,
+        share: f64,
+        shift: Vector,
+    ) -> Result<InsideReading, Curve3DToUvApproximationError> {
+        let step = self.limit_step(t, side, share);
+        let near = t + step;
+        let uv = self.shifted_uv_at(near, shift)?;
+        let (first_derivative, second_derivative) = self
+            .uv_derivatives(near, uv, side)
+            .ok_or(Curve3DToUvApproximationError::SingularParametrization)?;
+        Ok(InsideReading {
+            step,
+            uv,
+            first_derivative,
+            second_derivative,
+            near_singular_point: self
+                .collapsed_direction(uv, LIMIT_CLEARANCE * self.singular_reach)
+                .is_some(),
+        })
+    }
+
     /// The signed step from `t` toward the side `side` at which `limit`
-    /// reads the UV curve: a share of the curve's range, and at most half
+    /// reads the UV curve: `share` of the curve's range, and at most half
     /// the way to the spline curve's next knot on that side, so the jet
     /// read is the one of the span it limits.
-    fn limit_step(&self, t: f64, side: Side) -> f64 {
-        let (first, last) = self.curve.bounds();
-        let mut step = LIMIT_STEP_SHARE * (last - first);
+    fn limit_step(&self, t: f64, side: Side, share: f64) -> f64 {
+        let mut step = share * (self.last - self.first);
         let toward = match side {
             Side::Below => -1.0,
             Side::Above => 1.0,
@@ -441,11 +718,18 @@ where
     /// `uv_curve_to_3d_within` serve.
     fn jet(&self, t: f64, side: Side) -> Result<Jet, Curve3DToUvApproximationError> {
         let uv = self.uv_at(t)?;
-        let (uv, first_derivative, second_derivative) = match self.uv_derivatives(t, uv, side) {
-            Some((first_derivative, second_derivative)) => {
-                (uv, first_derivative, second_derivative)
+        // An end within reach of a singular point is read as on it: the
+        // limit of the curve moved onto the point.
+        let (uv, first_derivative, second_derivative) = match self.singular_end(t, uv) {
+            Some(collapsed) => {
+                self.limit(t, side, self.shift_to_singular_point(t, uv, collapsed))?
             }
-            None => self.limit(t, side)?,
+            None => match self.uv_derivatives(t, uv, side) {
+                Some((first_derivative, second_derivative)) => {
+                    (uv, first_derivative, second_derivative)
+                }
+                None => self.limit(t, side, Vector::ZERO)?,
+            },
         };
         let lifted = |d: Vector2D| Vector::new(d.x, d.y, 0.0);
         Ok(Jet {
@@ -539,7 +823,8 @@ where
         let mut deviation: f64 = 0.0;
         for sample in 1..=SAMPLES_PER_SPAN {
             let s = sample as f64 / (SAMPLES_PER_SPAN + 1) as f64;
-            let uv = bezier_point(&poles, degree(LOW_ORDER), s);
+            let point = bezier_point(&poles, degree(LOW_ORDER), s);
+            let uv = self.on_domain(Point2D::new(point.x, point.y));
             let image = self.surface.point_at(uv.x, uv.y);
             let distance = image.distance(self.curve.point_at(start.parameter + s * h));
             // A point the surface does not evaluate fails the span.

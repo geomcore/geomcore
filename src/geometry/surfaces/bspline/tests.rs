@@ -2218,3 +2218,88 @@ fn test_projection_onto_a_rational_torus_matches_its_exact_distance() {
         assert!((foot.distance(point) - projection.distance).abs() <= 1e-9 * (1.0 + exact));
     }
 }
+
+/// A rational ruled surface, degree 1 across and a conic arc along: its
+/// far boundary projects onto itself. A search pinned to that boundary
+/// curve read its corners at the inner bound of a halved rectangle, a
+/// half or a quarter of the ruling away (#535).
+#[test]
+fn test_projection_onto_the_far_boundary_of_a_rational_ruled_surface() {
+    for length in [100.0, 180.0, 1000.0] {
+        for half_angle in [0.3_f64, 0.6, 1.0] {
+            let radius = 10.0;
+            let arc = |z: f64| {
+                vec![
+                    Point::new(radius, 0.0, z),
+                    Point::new(radius, radius * half_angle.tan(), z),
+                    Point::new(
+                        radius * (2.0 * half_angle).cos(),
+                        radius * (2.0 * half_angle).sin(),
+                        z,
+                    ),
+                ]
+            };
+            let weights = vec![1.0, half_angle.cos(), 1.0];
+            let surface = BSplineSurface::new_rational(
+                1,
+                2,
+                vec![arc(0.0), arc(length)],
+                vec![weights.clone(), weights],
+                vec![0.0, length],
+                vec![2, 2],
+                vec![0.0, 1.0],
+                vec![3, 3],
+                false,
+                false,
+            )
+            .unwrap();
+            for k in 0..=16 {
+                let v = k as f64 / 16.0;
+                let point = surface.point_at(length, v);
+                let projection = surface.project_point(point, Tolerance::DEFAULT);
+                assert!(
+                    projection.point.distance(point) < 1e-9,
+                    "ruling {length}, half-angle {half_angle}, v {v}: {projection:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A half cone as a rational B-spline whose apex is a collapsed row of
+/// poles: the points of a generator near the apex project onto it (#534).
+#[test]
+fn test_projection_near_the_collapsed_apex_of_a_rational_cone() {
+    let w = std::f64::consts::FRAC_1_SQRT_2;
+    let arc = [(1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (-1.0, 1.0), (-1.0, 0.0)];
+    let apex = Point::new(0.0, 0.0, 1.0);
+    let weights = vec![1.0, w, 1.0, w, 1.0];
+    let surface = BSplineSurface::new_rational(
+        1,
+        2,
+        vec![
+            arc.iter().map(|&(x, y)| Point::new(x, y, 0.0)).collect(),
+            vec![apex; 5],
+        ],
+        vec![weights.clone(), weights],
+        vec![0.0, 1.0],
+        vec![2, 2],
+        vec![0.0, 0.5, 1.0],
+        vec![3, 2, 3],
+        false,
+        false,
+    )
+    .unwrap();
+    for v in [0.2, 0.7] {
+        let base = surface.point_at(0.0, v);
+        for k in 0..=400 {
+            let s = 1.0 - 1e-2 * k as f64 / 400.0;
+            let point = base + s * (apex - base);
+            let projection = surface.project_point(point, Tolerance::DEFAULT);
+            assert!(
+                projection.point.distance(point) < 1e-9,
+                "v {v}, s {s}: {projection:?}"
+            );
+        }
+    }
+}

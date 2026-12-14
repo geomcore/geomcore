@@ -1093,10 +1093,14 @@ macro_rules! parametric_surface {
             /// when it is farther from the surface than half `max_deviation`,
             /// when it lingers at a sphere's pole or a cone's apex, or when the
             /// deviation is not reached. A curve that starts or ends at such a
-            /// point takes the limit of the UV curve from inside: a meridian
-            /// keeps its own `u` up to the pole. `tol` is `Tolerance.default()`
-            /// when omitted. Other Python threads run during the
-            /// approximation.
+            /// point, or within the confusion distance or an eighth of
+            /// `max_deviation` of it, takes the limit of the UV curve from
+            /// inside: a meridian keeps its own `u` up to the pole. Along a
+            /// direction closed but not periodic, as around a clamped B-spline
+            /// pipe, the UV curve is continuous across the seam as on a
+            /// periodic surface: a curve across it leaves the domain by a part
+            /// of one span. `tol` is `Tolerance.default()` when omitted. Other
+            /// Python threads run during the approximation.
             #[pyo3(signature = (curve, max_deviation, tol = None))]
             fn curve_3d_to_uv_within(
                 &self,

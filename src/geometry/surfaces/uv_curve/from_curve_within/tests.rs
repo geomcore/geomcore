@@ -2,9 +2,10 @@ use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 
 use super::{Curve3DToUvApproximationError, curve_3d_to_uv_within};
 use crate::CurveApproximation2D;
+use crate::PointExtrema;
 use crate::geometry::curves::{
-    BSplineCurve, Circle, Ellipse, Line, Line2D, ParametricCurve, ParametricCurve2D, TrimmedCurve,
-    TrimmedCurve2D,
+    BSplineCurve, Circle, Ellipse, Line, Line2D, ParametricCurve, ParametricCurve2D,
+    PointParametrization, TrimmedCurve, TrimmedCurve2D,
 };
 use crate::geometry::surfaces::{BSplineSurface, Cone, Cylinder, ParametricSurface, Plane, Sphere};
 use crate::{Frame, Point, Point2D, Tolerance, Vector, Vector2D, uv_curve_to_3d_within};
@@ -305,5 +306,470 @@ fn a_ruling_maps_up_to_the_apex_at_its_own_u() {
         }
         let end = approximation.curve().point_at(last);
         assert!(cone.point_at(end.x, end.y).distance(Point::ORIGIN) < 1e-12);
+    }
+}
+
+/// The poles of a pipe section from an industrial model (#533): a clamped,
+/// non-periodic cubic B-spline surface, `u` along the pipe and `v` around it,
+/// whose first and last `v` rows coincide.
+const PIPE_POLES: [[[f64; 3]; 23]; 4] = [
+    [
+        [0.07, 0.0, 0.068],
+        [0.07, 0.00852718005974373, 0.068],
+        [0.07, 0.0255795589065526, 0.0718863858726909],
+        [0.07, 0.0438034386526296, 0.086432104669106],
+        [0.07, 0.053857041824737203, 0.103863779044987],
+        [0.07, 0.05769536613272291, 0.120675743767361],
+        [0.07, 0.0564076557782359, 0.13787511551154402],
+        [0.07, 0.0501060308715807, 0.153928735124044],
+        [0.07, 0.0393527402169308, 0.16741242942522502],
+        [0.07, 0.0274778254203539, 0.175507728103411],
+        [0.07, 0.0168635826718875, 0.17967049260256202],
+        [0.07, 0.00574848866946508, 0.182211070458288],
+        [0.07, -0.0086228288716636, 0.182210247250795],
+        [0.07, -0.025104110461860302, 0.177128749381714],
+        [0.07, -0.039352228462916, 0.167411709436921],
+        [0.07, -0.0501069396291628, 0.153929172334241],
+        [0.07, -0.0564060278748127, 0.137874702419231],
+        [0.07, -0.0576976351873385, 0.120675255781161],
+        [0.07, -0.053855440692013, 0.103864020337],
+        [0.07, -0.0438037821571507, 0.0864323951154371],
+        [0.07, -0.0255791985010526, 0.07188630818769759],
+        [0.07, -0.00852718005974374, 0.068],
+        [0.07, -1.3960973510279802e-17, 0.068],
+    ],
+    [
+        [
+            0.06933481646457351,
+            -2.2451857984368098e-18,
+            0.06862222222222221,
+        ],
+        [
+            0.06933481646457351,
+            0.008434095832970692,
+            0.06862222222222221,
+        ],
+        [
+            0.0693337865969649,
+            0.025296802944276903,
+            0.07248279938581101,
+        ],
+        [0.0693334193758587, 0.043300755647522206, 0.0868763719601589],
+        [0.06933334192816411, 0.0532316085330994, 0.104109725122075],
+        [0.069333331436534, 0.0570210534917291, 0.120726626740237],
+        [0.06933333521962391, 0.0557459558625591, 0.137724257617238],
+        [0.06933334226864049, 0.0495168328362781, 0.153588715193135],
+        [0.06933334834504651, 0.0388893167248089, 0.166913077347527],
+        [0.0693333519156466, 0.027154023966612803, 0.174912592547153],
+        [
+            0.0693333536853713,
+            0.016664800184702698,
+            0.17902607642052498,
+        ],
+        [0.0693333547600318, 0.00568070718071601, 0.181536571856321],
+        [0.06933335475047371, -0.00852115595126405, 0.181535757229477],
+        [0.0693333526331599, -0.0248082189089508, 0.176514432670896],
+        [0.0693333483428809, -0.0388888095651542, 0.166912367643879],
+        [0.0693333423072351, -0.0495177272898527, 0.15358914920821498],
+        [0.0693333351637082, -0.0557443476205368, 0.13772385138860901],
+        [0.06933333167875731, -0.0570232716347712, 0.120726160180241],
+        [0.0693333417902884, -0.0532300205980721, 0.10410997346760001],
+        [0.069333419295005, -0.0433011422091913, 0.086876616687796],
+        [
+            0.0693337866084873,
+            -0.025296427975297298,
+            0.07248274017430541,
+        ],
+        [
+            0.06933481646457351,
+            -0.0084340958329707,
+            0.06862222222222221,
+        ],
+        [
+            0.06933481646457351,
+            -1.15525014719567e-17,
+            0.06862222222222221,
+        ],
+    ],
+    [
+        [
+            0.0686696329291471,
+            -4.49037159687363e-18,
+            0.0692444444444445,
+        ],
+        [0.0686696329291471, 0.00834101160619767, 0.0692444444444445],
+        [0.0686675731939299, 0.0250140469820012, 0.0730792128989311],
+        [0.0686668387517174, 0.0427980726424148, 0.08732063925121171],
+        [0.06866668385632811, 0.0526061752414616, 0.104355671199162],
+        [0.06866666287306801, 0.0563467408507353, 0.120777509713114],
+        [0.0686666704392479, 0.0550842559468822, 0.13757339972293098],
+        [0.0686666845372809, 0.0489276348009755, 0.153248695262226],
+        [0.06866669669009291, 0.0384258932326871, 0.16641372526983],
+        [0.06866670383129321, 0.0268302225128716, 0.174317456990896],
+        [0.0686667073707426, 0.016466017697517897, 0.178381660238487],
+        [0.06866670952006361, 0.005612925691966941, 0.180862073254354],
+        [0.0686667095009473, -0.00841948303086451, 0.180861267208158],
+        [0.0686667052663198, -0.0245123273560413, 0.175900115960078],
+        [0.0686666966857619, -0.0384253906673925, 0.166413025850836],
+        [0.0686666846144702, -0.0489285149505427, 0.15324912608218802],
+        [0.0686666703274164, -0.0550826673662609, 0.137573000357988],
+        [0.0686666633575147, -0.056348908082204, 0.12077706457932],
+        [0.0686666835805768, -0.052604600504131196, 0.104355926598199],
+        [
+            0.06866683859001001,
+            -0.042798502261231906,
+            0.0873208382601548,
+        ],
+        [
+            0.0686675732169745,
+            -0.025013657449542103,
+            0.0730791721609132,
+        ],
+        [
+            0.0686696329291471,
+            -0.008341011606197681,
+            0.0692444444444445,
+        ],
+        [
+            0.0686696329291471,
+            -9.14402943363357e-18,
+            0.0692444444444445,
+        ],
+    ],
+    [
+        [
+            0.0680044493937206,
+            -6.73555739531044e-18,
+            0.0698666666666667,
+        ],
+        [0.0680044493937206, 0.00824792737942463, 0.0698666666666667],
+        [0.06800135979089479, 0.0247312910197254, 0.0736756264120512],
+        [0.06800025812757611, 0.0422953896373075, 0.0877649065422646],
+        [0.0680000257844922, 0.0519807419498238, 0.10460161727625],
+        [0.06799999430960191, 0.055672428209741595, 0.12082839268599],
+        [
+            0.0680000056588718,
+            0.054422556031205306,
+            0.13742254182862498,
+        ],
+        [0.0680000268059213, 0.0483384367656728, 0.152908675331317],
+        [0.0680000450351394, 0.0379624697405652, 0.16591437319213198],
+        [0.0680000557469399, 0.0265064210591304, 0.173722321434638],
+        [0.0680000610561139, 0.016267235210333, 0.17773724405645],
+        [0.0680000642800954, 0.00554514420321786, 0.180187574652386],
+        [0.068000064251421, -0.00831781011046496, 0.180186777186839],
+        [
+            0.0680000578994797,
+            -0.024216435803131802,
+            0.17528579924926002,
+        ],
+        [0.0680000450286429, -0.0379619717696308, 0.165913684057793],
+        [0.0680000269217053, -0.0483393026112326, 0.152909102956162],
+        [0.0680000054911247, -0.054420987111985, 0.137422149327366],
+        [0.0679999950362721, -0.0556745445296368, 0.1208279689784],
+        [0.0680000253708652, -0.051979180410190305, 0.104601879728799],
+        [
+            0.0680002578850151,
+            -0.042295862313272405,
+            0.0877650598325137,
+        ],
+        [0.06800135982546181, -0.0247308869237868, 0.0736756041475211],
+        [0.0680044493937206, -0.00824792737942464, 0.0698666666666667],
+        [
+            0.0680044493937206,
+            -6.73555739531044e-18,
+            0.0698666666666667,
+        ],
+    ],
+];
+const PIPE_V_KNOTS: [f64; 21] = [
+    0.0,
+    0.07142857142857145,
+    0.14285714285714274,
+    0.19047619047619035,
+    0.23809523809523872,
+    0.2857142857142855,
+    0.3333333333333339,
+    0.3809523809523807,
+    0.42857142857142905,
+    0.45238095238095244,
+    0.47619047619047583,
+    0.5238095238095242,
+    0.571428571428571,
+    0.6190476190476194,
+    0.6666666666666661,
+    0.7142857142857146,
+    0.7619047619047614,
+    0.8095238095238098,
+    0.8571428571428565,
+    0.9285714285714284,
+    1.0,
+];
+const PIPE_V_MULTIPLICITIES: [u32; 21] = [
+    4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 4,
+];
+
+/// The pipe section of `PIPE_POLES`: closed in `v`, not periodic.
+fn pipe() -> BSplineSurface {
+    let poles = PIPE_POLES
+        .iter()
+        .map(|row| row.iter().map(|&[x, y, z]| Point::new(x, y, z)).collect())
+        .collect();
+    BSplineSurface::new(
+        3,
+        3,
+        poles,
+        vec![0.0, 1.0],
+        vec![4, 4],
+        PIPE_V_KNOTS.to_vec(),
+        PIPE_V_MULTIPLICITIES.to_vec(),
+        false,
+        false,
+    )
+    .unwrap()
+}
+
+/// The UV curve's `v` at `count + 1` evenly spaced parameters.
+fn v_along(approximation: &CurveApproximation2D, count: usize) -> Vec<f64> {
+    let uv_curve = approximation.curve();
+    let (first, last) = uv_curve.bounds();
+    (0..=count)
+        .map(|k| {
+            uv_curve
+                .point_at(first + (last - first) * (k as f64 / count as f64))
+                .y
+        })
+        .collect()
+}
+
+#[test]
+fn a_curve_on_the_seam_of_a_closed_spline_surface_keeps_one_side() {
+    // The inversion lands on either side of the seam, `v = 0` or `v = 1`,
+    // both right: the UV curve must not jump between them (#533).
+    let surface = pipe();
+    assert!(surface.is_v_closed(TOL) && !surface.is_v_periodic());
+    let [first_row, .., last_row] = PIPE_POLES;
+    let point = |[x, y, z]: [f64; 3]| Point::new(x, y, z);
+    // A segment along the seam: at `v = 0` or `v = 1` over its length.
+    let seam = TrimmedCurve::segment(point(first_row[22]), point(last_row[22])).unwrap();
+    let approximation = approximated(&surface, &seam, 1e-6);
+    let along = v_along(&approximation, 50);
+    assert!(
+        along.iter().all(|v| v.abs() < 1e-9) || along.iter().all(|v| (v - 1.0).abs() < 1e-9),
+        "{along:?}"
+    );
+    // The cross-section at the end of the pipe, starting and ending on the
+    // seam: once around, from `v = 0` to `v = 1`.
+    let section = BSplineCurve::new(
+        3,
+        last_row.iter().copied().map(point).collect(),
+        PIPE_V_KNOTS.to_vec(),
+        PIPE_V_MULTIPLICITIES.to_vec(),
+        false,
+    )
+    .unwrap();
+    let approximation = approximated(&surface, &section, 1e-6);
+    let along = v_along(&approximation, 200);
+    assert!(
+        along[0].abs() < 1e-9 && (along[200] - 1.0).abs() < 1e-9,
+        "{along:?}"
+    );
+    assert!(along.windows(2).all(|pair| pair[1] > pair[0]), "{along:?}");
+    // The halves of the section, the first ending on the seam, the second
+    // starting there: each within the domain.
+    for (start, end) in [(0.5, 1.0), (0.0, 0.5)] {
+        let half = TrimmedCurve::new(section.clone(), start, end).unwrap();
+        let approximation = approximated(&surface, &half, 1e-6);
+        let along = v_along(&approximation, 50);
+        assert!(
+            along.iter().all(|v| (-1e-9..=1.0 + 1e-9).contains(v)),
+            "{start} to {end}: {along:?}"
+        );
+    }
+    // Across the seam, from `v = 0.9` to `v = 0.1` at `u = 0.5`: the UV
+    // curve leaves the domain by a part of one span, as on a periodic
+    // surface, and its image, read back into the domain, stays on the
+    // curve.
+    let points: Vec<Point> = (0..=40)
+        .map(|k| surface.point_at(0.5, (0.9 + 0.2 * (k as f64 / 40.0)).rem_euclid(1.0)))
+        .collect();
+    let across = BSplineCurve::interpolate(&points, 3, PointParametrization::Centripetal).unwrap();
+    let approximation = curve_3d_to_uv_within(&surface, &across, 1e-6, TOL).unwrap();
+    assert!(approximation.deviation() <= 1e-6);
+    let (first, last) = across.bounds();
+    for k in 0..=2000 {
+        let t = first + (last - first) * (k as f64 / 2000.0);
+        let uv = approximation.curve().point_at(t);
+        let image = surface.point_at(uv.x, uv.y.rem_euclid(1.0));
+        assert!(image.distance(across.point_at(t)) <= 1e-6, "{t}: {uv:?}");
+    }
+    let along = v_along(&approximation, 100);
+    let (start, end) = (along[0], along[100]);
+    assert!((end - start - 0.2).abs() < 1e-6, "{along:?}");
+    assert!(along.windows(2).all(|pair| pair[1] > pair[0]), "{along:?}");
+}
+
+#[test]
+fn an_end_within_reach_of_a_collapsed_side_takes_the_limit_from_inside() {
+    // A rational patch whose `u = 1` side is one point, from an industrial
+    // model, and two of its boundary curves ending within 1e-8 of that pole
+    // (#534): along `v = 0` into it, and out of it along `v = 1`. Their UV
+    // curves end at the corners, not at the inversion's arbitrary `v`.
+    let row = |points: [[f64; 3]; 3]| points.map(|[x, y, z]| Point::new(x, y, z)).to_vec();
+    let pole = [3.12305488934, -0.13320991692800002, 0.14126864258500002];
+    let poles = vec![
+        row([
+            [3.12314494144, -0.132850197259, 0.14094424202],
+            [3.1232234376299997, -0.13299286495800003, 0.140904807242],
+            [3.12321200259, -0.133129622437, 0.140808695556],
+        ]),
+        row([
+            [3.123095347, -0.132967172588, 0.141042513477],
+            [3.1231394899100002, -0.133057769382, 0.140997030699],
+            [3.12314110898, -0.133157817967, 0.140949999894],
+        ]),
+        row([
+            [3.123065889, -0.133088668848, 0.141152424118],
+            [3.12307743627, -0.133136743167, 0.141129061891],
+            [3.12308897732, -0.133184837539, 0.141105738069],
+        ]),
+        row([pole; 3]),
+    ];
+    let weights = vec![
+        vec![1.0, 0.948183277687, 1.0],
+        vec![1.0, 0.982061040074, 1.0],
+        vec![1.0, 0.999980969953, 1.0],
+        vec![1.0, 1.0, 1.0],
+    ];
+    let surface = BSplineSurface::new_rational(
+        3,
+        2,
+        poles,
+        weights,
+        vec![0.0, 1.0],
+        vec![4, 4],
+        vec![0.0, 1.0],
+        vec![3, 3],
+        false,
+        false,
+    )
+    .unwrap();
+    let cubic = |points: [[f64; 3]; 4]| {
+        BSplineCurve::new(
+            3,
+            points.map(|[x, y, z]| Point::new(x, y, z)).to_vec(),
+            vec![0.0, 1.0],
+            vec![4, 4],
+            false,
+        )
+        .unwrap()
+    };
+    let into_pole = cubic([
+        [3.12305613444, -0.133196966081, 0.14125625389000002],
+        [3.1230556959599998, -0.133201283201, 0.141260375299],
+        [3.12305528095, -0.13320560022199998, 0.141264504945],
+        pole,
+    ]);
+    let out_of_pole = cubic([
+        pole,
+        [3.12308897732, -0.133184837539, 0.141105738069],
+        [3.12314110898, -0.133157817967, 0.140949999894],
+        [3.12321200259, -0.133129622437, 0.140808695556],
+    ]);
+    for (curve, corner, constant_v) in [
+        (&into_pole, (1.0, Point2D::new(1.0, 0.0)), 0.0),
+        (&out_of_pole, (0.0, Point2D::new(1.0, 1.0)), 1.0),
+    ] {
+        let approximation = approximated(&surface, curve, 1e-7);
+        let (t, expected) = corner;
+        let found = approximation.curve().point_at(t);
+        assert!(found.distance(expected) < 1e-6, "{found:?}");
+        let along = v_along(&approximation, 64);
+        assert!(
+            along.iter().all(|v| (v - constant_v).abs() < 1e-6),
+            "{along:?}"
+        );
+    }
+}
+
+#[test]
+fn a_generator_ending_beside_the_apex_of_a_spline_cone_maps_at_its_own_v() {
+    // A half cone as a rational B-spline, its apex a collapsed row of
+    // poles, and generators ending 3e-8 beside the apex: at constant `v`
+    // (#534).
+    let w = FRAC_1_SQRT_2;
+    let arc = [(1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (-1.0, 1.0), (-1.0, 0.0)];
+    let apex = Point::new(0.0, 0.0, 1.0);
+    let weights = vec![1.0, w, 1.0, w, 1.0];
+    let surface = BSplineSurface::new_rational(
+        1,
+        2,
+        vec![
+            arc.iter().map(|&(x, y)| Point::new(x, y, 0.0)).collect(),
+            vec![apex; 5],
+        ],
+        vec![weights.clone(), weights],
+        vec![0.0, 1.0],
+        vec![2, 2],
+        vec![0.0, 0.5, 1.0],
+        vec![3, 2, 3],
+        false,
+        false,
+    )
+    .unwrap();
+    for v in [0.2, 0.7] {
+        for end in [apex, Point::new(3e-8, 0.0, 1.0)] {
+            let generator = TrimmedCurve::segment(surface.point_at(0.0, v), end).unwrap();
+            let approximation = approximated(&surface, &generator, 1e-6);
+            let along = v_along(&approximation, 64);
+            assert!(
+                along.iter().all(|found| (found - v).abs() < 1e-6),
+                "{along:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_curve_starting_beside_an_apex_or_a_pole_maps_as_from_it() {
+    // A cone's generator and a circle on a sphere starting a little off
+    // the apex or the pole, within the confusion distance or a share of
+    // the deviation: mapped as if they started on it, about as closely
+    // (#534).
+    let cone = Cone::from_apex(Point::ORIGIN, Vector::new(0.2, -0.3, 1.0), PI / 3.0).unwrap();
+    let end = cone.point_at(PI, 3.666);
+    let direction = Vector::new(0.6, 0.3, -0.5).normalized().unwrap();
+    for offset in [0.0, 1e-13, 3e-12, 1e-10, 1e-8] {
+        let generator = TrimmedCurve::segment(Point::ORIGIN + offset * direction, end).unwrap();
+        let approximation = approximated(&cone, &generator, 5e-4);
+        assert!(
+            approximation.deviation() < 1e-6,
+            "{offset}: {approximation:?}"
+        );
+    }
+    let radius = 0.3;
+    let sphere = Sphere::new(Point::ORIGIN, radius).unwrap();
+    let pole = Point::new(0.0, 0.0, radius);
+    let equator = Point::new(radius, 0.0, 0.0);
+    let middle = Point::new(radius * FRAC_1_SQRT_2, 0.0, radius * FRAC_1_SQRT_2);
+    let side = Vector::new(-0.4, 0.9, 0.0);
+    for offset in [0.0, 1e-12, 1e-10, 1.45e-8, 1e-6] {
+        let start = Point::ORIGIN
+            + radius
+                * ((pole + offset * side) - Point::ORIGIN)
+                    .normalized()
+                    .unwrap();
+        let circle = Circle::from_three_points(start, middle, equator, TOL).unwrap();
+        let first = circle.parameter_of(start, TOL);
+        let mut last = circle.parameter_of(equator, TOL);
+        if last < first {
+            last += TAU;
+        }
+        let arc = TrimmedCurve::new(circle, first, last).unwrap();
+        let approximation = approximated(&sphere, &arc, 5e-4);
+        assert!(
+            approximation.deviation() < 1e-6 + 2.0 * offset,
+            "{offset}: {approximation:?}"
+        );
     }
 }
