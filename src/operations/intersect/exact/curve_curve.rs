@@ -218,8 +218,14 @@ impl IntersectExact<Line> for Line {
             let d = d1.dot(w0);
             let e = d2.dot(w0);
             let s = (b * e - d) / denom;
-            let t = (e - b * d) / denom;
-            let (p1, p2) = (self.point_at(s), other.point_at(t));
+            // The foot of the point at `s` on the other line, not the
+            // classic `(e - b*d) / denom`: on nearly parallel lines `s` and
+            // that `t` each carry a rounding error divided by a tiny
+            // `denom`, and the two points they give drift apart along the
+            // lines though the lines stay close.
+            let p1 = self.point_at(s);
+            let t = other.parameter_of(p1, tol);
+            let p2 = other.point_at(t);
             let distance = p1.distance(p2);
             if distance <= tol.confusion {
                 LineLineIntersection::Point(s, p1, t)
