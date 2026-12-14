@@ -332,3 +332,70 @@ fn test_interpolation_rejects_equal_consecutive_points_at_any_size() {
         );
     }
 }
+
+/// The Hermite data at `angles` of a helix of unit radius rising 0.5 per
+/// radian, read in its angle.
+fn helix_hermite_data(angles: &[f64]) -> (Vec<Point>, Vec<Vector>, Vec<Vector>) {
+    let point = |t: f64| Point::new(t.cos(), t.sin(), 0.5 * t);
+    let values = angles.iter().map(|&t| point(t)).collect();
+    let derivatives = angles
+        .iter()
+        .map(|&t| Vector::new(-t.sin(), t.cos(), 0.5))
+        .collect();
+    let second = angles
+        .iter()
+        .map(|&t| Vector::new(-t.cos(), -t.sin(), 0.0))
+        .collect();
+    (values, derivatives, second)
+}
+
+fn assert_hermite_data_at_knots(
+    curve: &BSplineCurve,
+    data: &(Vec<Point>, Vec<Vector>, Vec<Vector>),
+    knots: &[f64],
+) {
+    for (k, &knot) in knots.iter().enumerate() {
+        let (point, first, second) = curve.second_derivatives(knot);
+        assert!(point.distance(data.0[k]) < 1e-12, "value at {k}");
+        assert!((first - data.1[k]).magnitude() < 1e-12, "derivative at {k}");
+        assert!(
+            (second - data.2[k]).magnitude() < 1e-10,
+            "second derivative at {k}"
+        );
+    }
+}
+
+#[test]
+fn quintic_hermite_spline_takes_its_data_at_the_knots() {
+    let knots = [0.0, 0.3, 1.0, 1.4, 2.5];
+    let data = helix_hermite_data(&knots);
+    let curve = quintic_hermite_spline(&data.0, &data.1, &data.2, &knots).unwrap();
+    assert_eq!(curve.degree(), 5);
+    assert_hermite_data_at_knots(&curve, &data, &knots);
+    // Within the sixth power of the widest span of the helix between.
+    let (helix, _, _) = helix_hermite_data(&[1.95]);
+    assert!(curve.point_at(1.95).distance(helix[0]) < 1e-4);
+}
+
+#[test]
+fn periodic_quintic_hermite_spline_takes_its_data_at_the_knots_and_across_the_start() {
+    use std::f64::consts::TAU;
+    // A circle, closed: the helix's rise dropped.
+    let knots = [0.0, 1.1, 2.0, 3.5, 4.4, 5.3, TAU];
+    let (values, derivatives, second) = helix_hermite_data(&knots);
+    let flatten = |v: Vec<Vector>| -> Vec<Vector> {
+        v.into_iter().map(|v| Vector::new(v.x, v.y, 0.0)).collect()
+    };
+    let values: Vec<Point> = values
+        .into_iter()
+        .map(|p| Point::new(p.x, p.y, 0.0))
+        .collect();
+    let data = (values, flatten(derivatives), second);
+    let curve = periodic_quintic_hermite_spline(&data.0, &data.1, &data.2, &knots).unwrap();
+    assert!(curve.is_periodic());
+    assert_hermite_data_at_knots(&curve, &data, &knots[..knots.len() - 1]);
+    for u in [-0.4, 0.2, 6.0, 7.0] {
+        let p = curve.point_at(u);
+        assert!((p.x.hypot(p.y) - 1.0).abs() < 1e-3, "off the circle at {u}");
+    }
+}

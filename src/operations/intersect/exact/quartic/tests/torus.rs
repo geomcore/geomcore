@@ -314,3 +314,125 @@ fn test_a_horn_torus_off_its_special_positions_has_no_closed_form() {
         TorusSphereIntersection::NotAnalytic
     );
 }
+
+/// A seeded stream of numbers in `[0, 1)`, the same on every run.
+struct Seeded(u64);
+
+impl Seeded {
+    fn next(&mut self) -> f64 {
+        // A 64-bit linear congruential step, its top 53 bits read.
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    fn between(&mut self, low: f64, high: f64) -> f64 {
+        low + (high - low) * self.next()
+    }
+}
+
+#[test]
+fn test_oblique_planes_and_spheres_at_random_fit_within_confusion_of_their_closed_form() {
+    // Each section, a true quartic, fitted with quintic segments: its
+    // points and its curves in both surfaces' parameters within confusion
+    // of the closed form and of both surfaces, one closed curve per loop.
+    let mut seeded = Seeded(519);
+    let mut quartics = 0;
+    for _ in 0..24 {
+        let axis = Vector::new(
+            seeded.between(-1.0, 1.0),
+            seeded.between(-1.0, 1.0),
+            seeded.between(0.2, 1.0),
+        );
+        let center = Point::new(
+            seeded.between(-2.0, 2.0),
+            seeded.between(-2.0, 2.0),
+            seeded.between(-2.0, 2.0),
+        );
+        let frame = Frame::from_z(center, axis).unwrap();
+        let (major, minor) = (seeded.between(2.0, 5.0), seeded.between(0.4, 1.5));
+        let torus = Torus::from_frame(frame, major, minor).unwrap();
+        // Tilted between a tenth of a radian and nearly upright off the
+        // axis, through the tube's reach.
+        let tilt = seeded.between(0.1, 1.4);
+        let turn = seeded.between(0.0, TAU);
+        let normal = frame.vector_at(tilt.sin() * turn.cos(), tilt.sin() * turn.sin(), tilt.cos());
+        let through = frame.point_at(
+            seeded.between(-major, major),
+            0.0,
+            seeded.between(-minor, minor),
+        );
+        let plane = plane(through, normal);
+        if let TorusPlaneIntersection::Quartic(curve) = torus.intersect_exact(&plane, TOL) {
+            quartics += 1;
+            assert_fitted_on_closed_form(&curve, &torus, &plane, TOL.confusion);
+            assert_fitted(&torus, &plane, torus.intersect(&plane, TOL).curves());
+            assert_fitted(&plane, &torus, plane.intersect(&torus, TOL).curves());
+        }
+        let sphere_center = frame.point_at(
+            major * turn.cos(),
+            major * turn.sin(),
+            seeded.between(-minor, minor),
+        );
+        let sphere = Sphere::new(sphere_center, seeded.between(0.5, 2.0) * minor).unwrap();
+        if let TorusSphereIntersection::Quartic(curve) = torus.intersect_exact(&sphere, TOL) {
+            quartics += 1;
+            assert_fitted_on_closed_form(&curve, &torus, &sphere, TOL.confusion);
+            assert_fitted(&torus, &sphere, torus.intersect(&sphere, TOL).curves());
+        }
+    }
+    assert!(quartics >= 36, "only {quartics} quartics");
+}
+
+/// The second derivatives a sample of every component carries match the
+/// central differences of its neighbours' tangents and parameter
+/// derivatives, in arc length.
+fn assert_second_derivatives_match_differences(curve: &QuarticCurve) {
+    const STEP: f64 = 1e-5;
+    with_rulings!(curve, family => {
+        for &component in &curve.components[..curve.component_count()] {
+            let orientation = family.orientation(component);
+            for k in 1..24 {
+                let parameter = TAU * k as f64 / 24.0;
+                let sample = family.sample(component, parameter, orientation);
+                let second = sample
+                    .second_derivatives
+                    .expect("the surfaces cross at an angle");
+                let before = family.sample(component, parameter - STEP, orientation);
+                let after = family.sample(component, parameter + STEP, orientation);
+                let length = before.point.distance(after.point);
+                let curvature = (after.tangent - before.tangent) * (1.0 / length);
+                let scale = 1.0 + curvature.magnitude();
+                assert!(
+                    (curvature - second.curvature).magnitude() < 1e-5 * scale,
+                    "curvature {curvature:?} against {:?}",
+                    second.curvature
+                );
+                for side in 0..2 {
+                    let differences = (after.uv_derivatives[side]
+                        - before.uv_derivatives[side])
+                        * (1.0 / length);
+                    let scale = 1.0 + differences.magnitude();
+                    assert!(
+                        (differences - second.uv[side]).magnitude() < 1e-5 * scale,
+                        "side {side}: {differences:?} against {:?}",
+                        second.uv[side]
+                    );
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn test_the_second_derivatives_of_a_section_by_a_plane_or_a_sphere_match_its_points() {
+    let torus = torus();
+    let tilt: f64 = 0.15;
+    let tilted = plane(Point::ORIGIN, Vector::new(-tilt.sin(), 0.0, tilt.cos()));
+    assert_second_derivatives_match_differences(&spiric(&torus, &tilted, 1e-9));
+    assert_second_derivatives_match_differences(&spiric(&torus, &parallel_plane(1.0), 1e-9));
+    let sphere = Sphere::new(Point::new(4.0, 0.0, 1.5), 1.0).unwrap();
+    assert_second_derivatives_match_differences(&sphere_quartic(&torus, &sphere, 1e-9));
+}
