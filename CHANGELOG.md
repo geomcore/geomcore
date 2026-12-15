@@ -9,6 +9,22 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-15
+
+Answers in the tolerance band, offsets, and a faster torus section.
+Two trimmed curves, or a curve and a surface, that stay within the
+tolerance of each other over a stretch give that stretch as an overlap,
+or a point when it is shorter than the tolerance: nearly parallel
+segments, near-coincident conics, conics in different planes passing
+within the tolerance, and lines and conics lying along a plane or a
+quadric. Every kept hit lies within the tolerance of both operands, and
+answers are the same, scaled, at every model size. Every surface has
+`offset(distance)`: exact for the elementary surfaces, an
+`OffsetSurface` for the others. Curves on the seams and poles of
+B-spline surfaces, and on rational ruled ones, map to their surface's
+parameters. A plane cutting a torus obliquely is about five times
+faster.
+
 ### Added
 
 - Surfaces offset (#538). `offset(distance, tol)`, of the new `Offset`
@@ -4731,7 +4747,8 @@ Behaviour, in Rust and Python alike:
 - Golden-fixture validation of all numeric results at 1e-7 tolerance, and
   criterion throughput benchmarks (`docs/benchmarks.md`).
 
-[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.54.0...HEAD
+[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.55.0...HEAD
+[0.55.0]: https://github.com/geomcore/geomcore/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/geomcore/geomcore/compare/v0.53.0...v0.54.0
 [0.53.0]: https://github.com/geomcore/geomcore/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/geomcore/geomcore/compare/v0.51.0...v0.52.0
