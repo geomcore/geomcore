@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Axis, Frame, PointParametrization, Transform, Vector};
+use crate::{Axis, Frame, PointParametrization, Tolerance, Transform, Vector};
 
 // ---- construction / accessors ----
 
@@ -1865,6 +1865,41 @@ fn test_extract_clamps_an_unclamped_curve() {
     let piece = curve.extract(2.0, 7.0).unwrap();
     assert_eq!(piece.knots()[0], 2.0);
     assert_piece(&curve, &piece, (2.0, 7.0));
+}
+
+#[test]
+fn test_cut_inside_a_span_a_few_ulps_wide_keeps_the_geometry() {
+    // A C0 cubic whose last Bézier piece spans [1 - 1e-15, 1], about nine
+    // ulps: a cut in it within snapping distance of 1 used to take its
+    // poles from 1 while keeping its own bound (#521).
+    let poles: Vec<Point> = (1..=10)
+        .map(|i| Point::new(0.1 * i as f64, 0.01 * (i * i) as f64, 0.0))
+        .collect();
+    let a = 1.0 - 1e-15;
+    let curve =
+        BSplineCurve::new(3, poles, vec![0.0, 0.5, a, 1.0], vec![4, 3, 3, 4], false).unwrap();
+    let m = 0.5 * (a + 1.0);
+    let confusion = Tolerance::DEFAULT.confusion;
+    let (left, right) = curve.split_at(m).unwrap();
+    let pieces = [
+        curve.extract(a, m).unwrap(),
+        curve.extract(m, 1.0).unwrap(),
+        curve.extract(0.25, m).unwrap(),
+        left,
+        right,
+    ];
+    for piece in &pieces {
+        let (first, last) = piece.bounds();
+        for u in [first, last] {
+            let gap = piece.point_at(u).distance(curve.point_at(u));
+            assert!(gap <= 1e-15, "{gap} at end {u} of {first}..{last}");
+        }
+        for i in 1..16 {
+            let u = first + (last - first) * i as f64 / 16.0;
+            let gap = piece.point_at(u).distance(curve.point_at(u));
+            assert!(gap <= confusion, "{gap} at {u} of {first}..{last}");
+        }
+    }
 }
 
 #[test]
