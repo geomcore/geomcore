@@ -2874,7 +2874,10 @@ class BSplineCurve(
         poles).
         """
     def elevate_degree(self, amount: int) -> BSplineCurve:
-        """The curve of degree raised by `amount` (same shape)."""
+        """The curve of degree raised by `amount` (same shape). Accuracy
+        degrades as 1 / width for knot spans narrower than about 1e-11 of
+        the knot range; remove such spans first.
+        """
     def remove_knot(
         self, u: float, times: int, max_deviation: float
     ) -> Tuple[BSplineCurve, int]:
@@ -3074,7 +3077,10 @@ class BSplineCurve2D(
         poles).
         """
     def elevate_degree(self, amount: int) -> BSplineCurve2D:
-        """The curve of degree raised by `amount` (same shape)."""
+        """The curve of degree raised by `amount` (same shape). Accuracy
+        degrades as 1 / width for knot spans narrower than about 1e-11 of
+        the knot range; remove such spans first.
+        """
     def remove_knot(
         self, u: float, times: int, max_deviation: float
     ) -> Tuple[BSplineCurve2D, int]:

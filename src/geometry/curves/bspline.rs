@@ -882,6 +882,13 @@ impl<P: TierPoint> GenericBSplineCurve<P> {
     /// raised by the Bernstein elevation formula, and the knot it shares
     /// with the previous span removed back down to its new multiplicity.
     ///
+    /// The removal's error grows as the inverse of the width of the knot
+    /// spans around it: about `1e-14` for spans of `1e-3` of the knot
+    /// range, it passes the default confusion for spans narrower than about
+    /// `1e-11` of it. Such spans are below any tolerance: remove them first,
+    /// for instance with [`BSplineCurve::remove_knots`], rather than
+    /// elevate them.
+    ///
     /// # Errors
     ///
     /// [`DegreeElevationError::DegreeTooHigh`] if the raised degree would

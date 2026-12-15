@@ -224,6 +224,18 @@ the Python distribution are versioned in lockstep.
   model extent, `confusion / angular`, and met at the apex alone. The
   untrimmed call keeps that model extent by contract: neither surface is
   bounded, and a caller working in a smaller region trims (ADR 0062).
+- Splitting or extracting a B-spline curve or surface inside a knot span
+  only a few ulps wide gives a piece that evaluates as the original
+  (#521). A cut within four ulps of a knot was moved onto it, the piece
+  keeping the cut as its bound but taking its poles from the knot; in a
+  C0 cubic whose last span is `[1 - 1e-15, 1]`, the piece over
+  `[1 - 1e-15, 1 - 5e-16]` ended at the curve's end point, 0.28 away from
+  the curve at its bound. A cut is now moved onto a knot only when the
+  move is at most a billionth of the span it lies in, which keeps a seam
+  computed one period on a single knot. The other limit found with it is
+  documented rather than fixed: `elevate_degree` passes the default
+  confusion on knot spans narrower than about `1e-11` of the knot range,
+  spans below any tolerance that should be removed first.
 
 ## [0.54.0] - 2026-12-01
 

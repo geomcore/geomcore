@@ -292,7 +292,9 @@ shape_methods! {
         ))
     }
 
-    /// The curve of degree raised by `amount` (same shape).
+    /// The curve of degree raised by `amount` (same shape). Accuracy
+    /// degrades as 1 / width for knot spans narrower than about 1e-11 of
+    /// the knot range; remove such spans first.
     fn elevate_degree(&self, amount: usize) -> PyResult<Self> {
         Ok(PyBSplineCurve(
             self.0.elevate_degree(amount).map_err(python_error)?,

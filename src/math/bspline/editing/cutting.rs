@@ -361,10 +361,22 @@ fn stretch_knots(direction: &KnotVector, a: f64, b: f64) -> (Cow<'_, [f64]>, isi
     (Cow::Owned(knots), ia - p - (seam as isize - p - 1))
 }
 
+/// The largest share of the knot span a cut lies in that [`snapped`] moves
+/// it by: a billionth, so a snap shifts a piece by at most `degree`
+/// billionths of the largest step between the span's poles.
+const SNAP_SHARE_OF_SPAN: f64 = 1e-9;
+
 /// The knots the increasing `cuts` raise in the stretch knots `old`: a
 /// cut within rounding of a knot of the stretch's range, such as a seam
 /// one period on computed by the caller, is that knot rather than a sliver
 /// span away, unless snapping would make two cuts meet.
+///
+/// The piece keeps the cut as its bound but takes its poles from the knot,
+/// so its geometry moves by the snap times the speed, at most `degree`
+/// times the largest step between the span's poles over its width. A snap
+/// is therefore also at most [`SNAP_SHARE_OF_SPAN`] of the span the cut
+/// lies in: in a span itself a few ulps wide, the cut is inserted where it
+/// is (#521).
 fn snapped(degree: usize, old: &[f64], cuts: &[f64]) -> Vec<f64> {
     let near = 4.0 * f64::EPSILON * old[0].abs().max(old[old.len() - 1].abs());
     let range = old[degree]..=old[old.len() - 1 - degree];
@@ -372,8 +384,18 @@ fn snapped(degree: usize, old: &[f64], cuts: &[f64]) -> Vec<f64> {
         .iter()
         .map(|&c| {
             let i = old.partition_point(|&k| k < c);
-            let snap =
-                |j: usize| Some(old[j]).filter(|&k| (k - c).abs() <= near && range.contains(&k));
+            // The span `old[i - 1] < c <= old[i]`; a cut on a knot moves
+            // nothing, whatever the span.
+            let width = match (i.checked_sub(1), old.get(i)) {
+                (Some(below), Some(&above)) => above - old[below],
+                _ => 0.0,
+            };
+            let snap = |j: usize| {
+                Some(old[j]).filter(|&k| {
+                    let moved = (k - c).abs();
+                    moved <= near && moved <= SNAP_SHARE_OF_SPAN * width && range.contains(&k)
+                })
+            };
             snap(i).or_else(|| snap(i.checked_sub(1)?)).unwrap_or(c)
         })
         .collect();
