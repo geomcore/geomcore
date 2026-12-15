@@ -79,6 +79,13 @@ impl Tubes {
         self.x * cos + self.y * sin
     }
 
+    /// `ρ'(t)` from `ρ(t)`: the axis turned a quarter turn in the frame's
+    /// own sense, which is against the axis's in an indirect frame.
+    #[inline]
+    fn around(&self, radial: Vector) -> Vector {
+        self.y * radial.dot(self.x) - self.x * radial.dot(self.y)
+    }
+
     /// The angle of `vector`'s part across the axis, and its length.
     #[inline]
     fn angle_of(&self, vector: Vector) -> (f64, f64) {
@@ -126,12 +133,49 @@ impl Tubes {
         cos_v: f64,
         sin_v: f64,
     ) -> Vector2D {
-        let around = self.y * radial.dot(self.x) - self.x * radial.dot(self.y);
+        let around = self.around(radial);
         Vector2D::new(
             tangent.dot(around) / (self.major + self.minor * cos_v),
             tangent.dot(self.axis * cos_v - radial * sin_v) / self.minor,
         )
     }
+
+    /// The torus's normal curvature along the unit `tangent` at `v` on the
+    /// tube circle at `ρ(t)`, the curvature vector's part along the
+    /// outward normal of a curve through it: `−1/r` across the tube
+    /// circles, `−cos v / (R + r cos v)` along the parallels, which are
+    /// the principal directions.
+    #[inline]
+    fn normal_curvature(&self, tangent: Vector, radial: Vector, cos_v: f64, sin_v: f64) -> f64 {
+        let around = self.around(radial).dot(tangent);
+        let across = tangent.dot(self.axis * cos_v - radial * sin_v);
+        -(across * across / self.minor
+            + around * around * cos_v / (self.major + self.minor * cos_v))
+    }
+}
+
+/// The second derivatives in arc length of the angles `(u, v)` of a
+/// surface swept by a circle around an axis, `P = C + (R + r cos v) ρ(u) +
+/// r sin v a`, along a curve on it of curvature vector `curvature` and
+/// angle derivatives `first`, with `around = ρ'(u)` and `across = cos v a −
+/// sin v ρ(u)`. With `W = R + r cos v`, the second derivative of `P` along
+/// the curve is `W ρ' u'' + r across v''` plus `−W ρ u'² − 2 r sin v ρ' u'v'
+/// − r n v'²`, and its parts along `ρ'` and `across` give `u''` and `v''`.
+/// A torus is one such surface, a sphere another (`R = 0`, `v` its
+/// latitude).
+#[inline]
+fn swept_circle_second_derivative(
+    curvature: Vector,
+    (around, across): (Vector, Vector),
+    (major, minor): (f64, f64),
+    (cos_v, sin_v): (f64, f64),
+    first: Vector2D,
+) -> Vector2D {
+    let from_axis = major + minor * cos_v;
+    Vector2D::new(
+        (curvature.dot(around) + 2.0 * minor * sin_v * first.x * first.y) / from_axis,
+        (curvature.dot(across) - from_axis * sin_v * first.x * first.x) / minor,
+    )
 }
 
 /// A plane as the surface the tube circles are read against.
@@ -216,10 +260,31 @@ pub(super) trait CutsTubes: SecondSurface {
 
     /// The coefficients of the sine wave in `v` on each tube circle.
     fn coefficients(&self, tubes: &Tubes) -> Coefficients;
+
+    /// The unit normal at `point` and the normal curvature there, the
+    /// curvature vector's part along it of any curve on the surface: the
+    /// same in every direction on a plane or a sphere.
+    fn unit_normal_and_curvature(&self, point: Point) -> (Vector, f64);
+
+    /// The second derivatives in arc length of the surface's parameters
+    /// along a curve on it through `point`, of parameter derivatives
+    /// `first` and curvature vector `curvature`.
+    fn uv_second_derivative(&self, point: Point, first: Vector2D, curvature: Vector) -> Vector2D;
 }
 
 impl CutsTubes for OtherPlane {
     const ANGLES: [bool; 2] = [false, false];
+
+    #[inline]
+    fn unit_normal_and_curvature(&self, _point: Point) -> (Vector, f64) {
+        (self.normal.vector(), 0.0)
+    }
+
+    /// The curvature vector across the frame's axes.
+    #[inline]
+    fn uv_second_derivative(&self, _point: Point, _first: Vector2D, curvature: Vector) -> Vector2D {
+        Vector2D::new(curvature.dot(self.x), curvature.dot(self.y))
+    }
 
     fn coefficients(&self, tubes: &Tubes) -> Coefficients {
         let (theta, p) = tubes.angle_of(self.normal.vector());
@@ -240,6 +305,36 @@ impl CutsTubes for OtherPlane {
 impl CutsTubes for OtherSphere {
     /// The longitude; the latitude stays within a half turn.
     const ANGLES: [bool; 2] = [true, false];
+
+    /// The outward normal, along which any curve on the sphere curves by
+    /// `−1/ρ`.
+    #[inline]
+    fn unit_normal_and_curvature(&self, point: Point) -> (Vector, f64) {
+        let inverse = 1.0 / self.radius;
+        ((point - self.center) * inverse, -inverse)
+    }
+
+    /// A circle of radius `ρ` swept around the polar axis at no distance
+    /// from it. Not finite at a pole, where the curve in the sphere's
+    /// parameters is not fitted.
+    #[inline]
+    fn uv_second_derivative(&self, point: Point, first: Vector2D, curvature: Vector) -> Vector2D {
+        let w = point - self.center;
+        let (a, b, c) = (w.dot(self.x), w.dot(self.y), w.dot(self.z));
+        let from_axis = a.hypot(b);
+        let to_unit = 1.0 / from_axis;
+        let radial = (self.x * a + self.y * b) * to_unit;
+        let around = (self.y * a - self.x * b) * to_unit;
+        let inverse = 1.0 / self.radius;
+        let (cos_v, sin_v) = (from_axis * inverse, c * inverse);
+        swept_circle_second_derivative(
+            curvature,
+            (around, self.z * cos_v - radial * sin_v),
+            (0.0, self.radius),
+            (cos_v, sin_v),
+            first,
+        )
+    }
 
     fn coefficients(&self, tubes: &Tubes) -> Coefficients {
         let w = tubes.origin - self.center;
@@ -342,6 +437,45 @@ impl<S: CutsTubes> TubeCircles<S> {
         )
     }
 
+    /// The second derivatives of the curve in arc length at `on`, along
+    /// the unit `tangent`, of parameter derivatives `first`. The curvature
+    /// vector `k` lies across the tangent, in the plane of the unit
+    /// normals `n₁`, `n₂`, and its part along each is that surface's
+    /// normal curvature `κᵢ`: `k = a n₁ + b n₂` with `a + b c = κ₁` and
+    /// `a c + b = κ₂`, `c = n₁·n₂`.
+    #[inline]
+    fn second_derivatives(
+        &self,
+        on: &OnCircle,
+        tangent: Vector,
+        first: [Vector2D; 2],
+    ) -> SecondDerivatives {
+        let torus_normal = on.radial * on.cos_v + self.tubes.axis * on.sin_v;
+        let torus_curvature = self
+            .tubes
+            .normal_curvature(tangent, on.radial, on.cos_v, on.sin_v);
+        let (cut_normal, cut_curvature) = self.cut.unit_normal_and_curvature(on.point);
+        let cosine = torus_normal.dot(cut_normal);
+        let inverse = 1.0 / (1.0 - cosine * cosine);
+        let curvature = torus_normal * ((torus_curvature - cosine * cut_curvature) * inverse)
+            + cut_normal * ((cut_curvature - cosine * torus_curvature) * inverse);
+        let around = self.tubes.around(on.radial);
+        let across = self.tubes.axis * on.cos_v - on.radial * on.sin_v;
+        SecondDerivatives {
+            curvature,
+            uv: [
+                swept_circle_second_derivative(
+                    curvature,
+                    (around, across),
+                    (self.tubes.major, self.tubes.minor),
+                    (on.cos_v, on.sin_v),
+                    first[0],
+                ),
+                self.cut.uv_second_derivative(on.point, first[1], curvature),
+            ],
+        }
+    }
+
     /// The unit tangent of the curve at `on`, along the cross product of
     /// the two surfaces' normals, before orientation.
     #[inline]
@@ -379,26 +513,31 @@ impl<S: CutsTubes> CurveFamily for TubeCircles<S> {
         (on.point, tangent)
     }
 
+    /// The sample, with its second derivatives where the tangent is read
+    /// from the normals: then they cross at an angle, and the curvature
+    /// vector follows from the surfaces' normal curvatures.
     #[inline]
     fn sample(&self, component: Component, parameter: f64, orientation: f64) -> Sample {
         let on = self.at(component, parameter);
-        let tangent = match component.reading().tangent {
-            TangentReading::Normals(_) => self.crossing(&on) * orientation,
-            TangentReading::Velocity(_) | TangentReading::Stepped => {
-                self.stepped_tangent(component, parameter)
-            }
+        let crosses_at_an_angle = matches!(component.reading().tangent, TangentReading::Normals(_));
+        let tangent = if crosses_at_an_angle {
+            self.crossing(&on) * orientation
+        } else {
+            self.stepped_tangent(component, parameter)
         };
         let (other_uv, other_derivative) = self.cut.uv(on.point, tangent);
+        let torus_derivative = self
+            .tubes
+            .uv_derivative(tangent, on.radial, on.cos_v, on.sin_v);
         Sample {
             parameter,
             point: on.point,
             tangent,
             uv: [Point2D::new(on.angle, on.sin_v.atan2(on.cos_v)), other_uv],
-            uv_derivatives: [
-                self.tubes
-                    .uv_derivative(tangent, on.radial, on.cos_v, on.sin_v),
-                other_derivative,
-            ],
+            uv_derivatives: [torus_derivative, other_derivative],
+            second_derivatives: crosses_at_an_angle.then(|| {
+                self.second_derivatives(&on, tangent, [torus_derivative, other_derivative])
+            }),
         }
     }
 

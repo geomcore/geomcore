@@ -152,6 +152,127 @@ pub(crate) fn periodic_hermite_spline<P: TierPoint>(
     GenericBSplineCurve::from_parts(3, poles, None, knots.to_vec(), multiplicities, true)
 }
 
+/// The C2 quintic B-spline taking the `values` at the `knots` with the
+/// `derivatives` and `second_derivatives` there: on each knot span the
+/// quintic Hermite interpolant of its ends, whose error falls as the sixth
+/// power of the span against the fourth of [`hermite_spline`]'s. Its
+/// interior knots are triple.
+pub(crate) fn quintic_hermite_spline<P: TierPoint>(
+    values: &[P],
+    derivatives: &[P::Vector],
+    second_derivatives: &[P::Vector],
+    knots: &[f64],
+) -> Result<GenericBSplineCurve<P>, BSplineConstructionError> {
+    let data = QuinticHermiteData {
+        values,
+        derivatives,
+        second_derivatives,
+        knots,
+    };
+    let last = values.len() - 1;
+    let mut poles = Vec::with_capacity(3 * last + 3);
+    poles.push(values[0]);
+    poles.push(values[0] + derivatives[0] * ((knots[1] - knots[0]) / 5.0));
+    data.push_inner_poles(&mut poles);
+    poles.push(values[last] + derivatives[last] * ((knots[last - 1] - knots[last]) / 5.0));
+    poles.push(values[last]);
+    let mut multiplicities = vec![3u32; knots.len()];
+    multiplicities[0] = 6;
+    multiplicities[last] = 6;
+    GenericBSplineCurve::from_parts(5, poles, None, knots.to_vec(), multiplicities, false)
+}
+
+/// The [`quintic_hermite_spline`] of a closed run of `values`, the last
+/// one the first again, made periodic: its period is the last knot, and
+/// the curve runs on across its start, C2 there as at every other knot.
+/// The derivatives at the start stand for those at the end.
+pub(crate) fn periodic_quintic_hermite_spline<P: TierPoint>(
+    values: &[P],
+    derivatives: &[P::Vector],
+    second_derivatives: &[P::Vector],
+    knots: &[f64],
+) -> Result<GenericBSplineCurve<P>, BSplineConstructionError> {
+    let data = QuinticHermiteData {
+        values,
+        derivatives,
+        second_derivatives,
+        knots,
+    };
+    let last = values.len() - 1;
+    let mut poles = Vec::with_capacity(3 * last);
+    // From the last span's pole nearest the start, then the one across it.
+    let before_start = data.span_poles(last - 1)[1];
+    poles.push(before_start);
+    poles.push(data.junction_pole(
+        before_start,
+        0,
+        knots[last] - knots[last - 1],
+        knots[1] - knots[0],
+    ));
+    data.push_inner_poles(&mut poles);
+    // The last span's pole nearest its end is the first.
+    poles.pop();
+    let multiplicities = vec![3u32; knots.len()];
+    GenericBSplineCurve::from_parts(5, poles, None, knots.to_vec(), multiplicities, true)
+}
+
+/// The Hermite data of a quintic Hermite spline, read for its poles.
+struct QuinticHermiteData<'a, P: TierPoint> {
+    values: &'a [P],
+    derivatives: &'a [P::Vector],
+    second_derivatives: &'a [P::Vector],
+    knots: &'a [f64],
+}
+
+impl<P: TierPoint> QuinticHermiteData<'_, P> {
+    /// The middle two of the six Bézier poles of `span`: each end moved
+    /// two fifths of the span along its derivative and a twentieth of its
+    /// square along its second derivative.
+    #[inline]
+    fn span_poles(&self, span: usize) -> [P; 2] {
+        let width = self.knots[span + 1] - self.knots[span];
+        let square = width * width / 20.0;
+        [
+            self.values[span]
+                + self.derivatives[span] * (0.4 * width)
+                + self.second_derivatives[span] * square,
+            self.values[span + 1]
+                + self.derivatives[span + 1] * (-0.4 * width)
+                + self.second_derivatives[span + 1] * square,
+        ]
+    }
+
+    /// The pole across the knot `at`, between a span of width `before`
+    /// and one of width `after`, from the span before's pole `nearest` it.
+    /// The fifth Bézier pole of the span before lies on the line from its
+    /// fourth to this one, at the ratio of that span to both.
+    #[inline]
+    fn junction_pole(&self, nearest: P, at: usize, before: f64, after: f64) -> P {
+        nearest
+            + (self.derivatives[at] * 0.2 + self.second_derivatives[at] * (-before / 20.0))
+                * (before + after)
+    }
+
+    /// Appends the poles of every span after its first two Bézier poles
+    /// and before its last two: its middle two, then the one across the
+    /// knot that ends it but the last.
+    fn push_inner_poles(&self, poles: &mut Vec<P>) {
+        let last = self.values.len() - 1;
+        for span in 0..last {
+            let [first, second] = self.span_poles(span);
+            poles.extend([first, second]);
+            if span + 1 < last {
+                poles.push(self.junction_pole(
+                    second,
+                    span + 1,
+                    self.knots[span + 1] - self.knots[span],
+                    self.knots[span + 2] - self.knots[span + 1],
+                ));
+            }
+        }
+    }
+}
+
 /// The interpolant of `points` by [`interpolate`](GenericBSplineCurve::interpolate)
 /// with centripetal parameters, and on its knots and parameters the
 /// interpolant of each line of `companions`, as many points each: the

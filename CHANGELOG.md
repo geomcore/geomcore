@@ -44,6 +44,25 @@ the Python distribution are versioned in lockstep.
 
 ### Changed
 
+- A plane or a sphere cutting a torus in no special position is fitted
+  about five times faster (#519): the tilted plane through a torus takes
+  about 42 µs instead of 222 µs, and an oblique plane patch across a whole
+  torus patch about 67 µs instead of 302 µs (88 µs instead of 327 µs
+  across the upper half of the tube). The section was fitted with
+  cubic Hermite spans, whose error falls only as the fourth power of their
+  length. Each sample now also carries the curve's curvature vector, read
+  from the two surfaces' normal curvatures, and the second derivatives of
+  both surfaces' parameters, and the spans are quintic, `C²` across their
+  knots, their error falling as the sixth power: the section and its
+  curves in parameters are B-splines of degree 5, within the same quarter
+  of confusion. Every exact quartic fit now also marches over its loop
+  with a step its last span's error predicts, where it split a failing
+  span into equal pieces: the other quartic and octic sections, still
+  cubic, take 17 to 40% fewer instructions. Clipping to a
+  trimmed side no longer searches the seam lines of a range spanning a
+  whole period, nor a side line beyond confusion of the curve's box: the
+  pieces either side of the seam were joined again (ADR 0063).
+
 - Breaking in Rust: `SurfaceIsoError` gains `NotAnalytic`, which an
   offset surface's `u_iso` and `v_iso` raise (#538). `Surface::to_bspline`
   of an offset surface gives `BSplineConversionError::NotRepresentable`.

@@ -42,7 +42,8 @@ use crate::Direction;
 use std::f64::consts::{FRAC_PI_2, PI, SQRT_2, TAU};
 
 use crate::geometry::curves::fitting::{
-    hermite_knots, hermite_spline, periodic_hermite_spline, segment_length,
+    hermite_knots, hermite_spline, periodic_hermite_spline, periodic_quintic_hermite_spline,
+    quintic_hermite_spline, segment_length,
 };
 use crate::geometry::curves::{Curve, Curve2D, ParametricCurve};
 use crate::math::parameter_range::wrap_angle;
@@ -323,7 +324,9 @@ impl QuarticCurve {
     }
 
     /// Each component fitted as cubic Hermite segments through exact points
-    /// and tangents, within a quarter of `tol.confusion` of the curve,
+    /// and tangents (quintic ones, through their curvature too, on a
+    /// torus's section by a plane or a sphere where they cross at an
+    /// angle), within a quarter of `tol.confusion` of the curve,
     /// with its curves in the parameters of both, on the same knots (but
     /// on a sphere through whose pole it passes); `None` when a fit fails.
     ///
@@ -3098,6 +3101,34 @@ struct Sample {
     tangent: Vector,
     uv: [Point2D; 2],
     uv_derivatives: [Vector2D; 2],
+    /// The second derivatives along the component, where the family reads
+    /// them: its segments are then quintic rather than cubic.
+    second_derivatives: Option<SecondDerivatives>,
+}
+
+/// The second derivatives of a component in arc length at a sample: its
+/// curvature vector, and those of its parameters on each surface.
+#[derive(Clone, Copy)]
+struct SecondDerivatives {
+    curvature: Vector,
+    uv: [Vector2D; 2],
+}
+
+/// The quintic Hermite weights at `s` of the start, its derivative and its
+/// second derivative, then the end, its derivative and its second
+/// derivative.
+#[inline]
+fn quintic_hermite_weights(s: f64) -> [f64; 6] {
+    let (s2, s3) = (s * s, s * s * s);
+    let (s4, s5) = (s3 * s, s3 * s2);
+    [
+        1.0 - 10.0 * s3 + 15.0 * s4 - 6.0 * s5,
+        s - 6.0 * s3 + 8.0 * s4 - 3.0 * s5,
+        0.5 * (s2 - 3.0 * s3 + 3.0 * s4 - s5),
+        10.0 * s3 - 15.0 * s4 + 6.0 * s5,
+        -4.0 * s3 + 7.0 * s4 - 3.0 * s5,
+        0.5 * (s3 - 2.0 * s4 + s5),
+    ]
 }
 
 /// The cubic Hermite weights at `s` of the start, the start derivative, the
@@ -3127,14 +3158,25 @@ const PROJECTION_STEPS: usize = 8;
 /// confusion; nearer parallel, the point slides along the component.
 const SMALLEST_CROSSING_SINE: f64 = 0.01;
 
-/// Samples a component starts from before the segments are split.
-const FIRST_SEGMENTS: usize = 12;
+/// The parameter step a component's march starts with: a twelfth of its
+/// turn.
+const FIRST_STEP: f64 = TAU / 12.0;
 
-/// How many times a segment is split at most.
-const DEEPEST_SPLIT: u32 = 24;
+/// The shortest step of a march, as a share of the component's turn: a
+/// segment that short is kept whatever its error, as a twelfth of the turn
+/// split in two 24 times was.
+const SHORTEST_STEP: f64 = 1.0 / (12u64 << 24) as f64;
 
-/// The most pieces a segment is split into at once.
+/// The most a rejected step is shrunk at once: to an eighth.
 const MOST_PIECES: f64 = 8.0;
+
+/// The most a kept step is grown for the next one.
+const MOST_GROWTH: f64 = 2.0;
+
+/// The share of the step its error predicts that is taken, so that most
+/// steps are kept: within it, a segment strays from the curve about half
+/// as far as it may.
+const STEP_MARGIN: f64 = 0.9;
 
 /// The most samples a component is fitted through. Where the quadrics cross
 /// at a small angle far from the origin, their curve's points are known
@@ -3593,7 +3635,8 @@ trait CurveFamily: Copy {
         .unwrap_or_else(|| self.distance_to_component(component, point, parameter, samples, ahead))
     }
 
-    /// How far the cubic Hermite segment from `a` to `b` strays from
+    /// How far the Hermite segment from `a` to `b`, cubic or quintic as
+    /// the samples hold second derivatives, strays from
     /// `component`, or the segments in the quadrics' parameters from it,
     /// checked at its quarters; infinite when the tangents turn by more
     /// than 60°. And how far it strays from the quadrics' points at the
@@ -3626,21 +3669,43 @@ trait CurveFamily: Copy {
                 b.y += TAU * ((a.y - b.y) / TAU).round();
             }
         }
+        let seconds = a.second_derivatives.zip(b.second_derivatives);
         [0.25, 0.5, 0.75]
             .into_iter()
             .fold((0.0, 0.0), |(worst, worst_off): (f64, f64), s: f64| {
-                let [h0, h1, h2, h3] = hermite_weights(s);
-                let point = Point::ORIGIN
+                // The cubic's weights, or the quintic's with those of the
+                // second derivatives apart.
+                let ([h0, h1, h2, h3], second_weights) = match seconds {
+                    None => (hermite_weights(s), [0.0; 2]),
+                    Some(_) => {
+                        let [h0, h1, h2, h3, h4, h5] = quintic_hermite_weights(s);
+                        let square = length * length;
+                        ([h0, h1, h3, h4], [h2 * square, h5 * square])
+                    }
+                };
+                let mut point = Point::ORIGIN
                     + (a.point - Point::ORIGIN) * h0
                     + a.tangent * (length * h1)
                     + (b.point - Point::ORIGIN) * h2
                     + b.tangent * (length * h3);
+                if let Some((a_second, b_second)) = seconds {
+                    point = point
+                        + a_second.curvature * second_weights[0]
+                        + b_second.curvature * second_weights[1];
+                }
                 let uv = |side: usize| {
-                    Point2D::ORIGIN
+                    let uv = Point2D::ORIGIN
                         + (a.uv[side] - Point2D::ORIGIN) * h0
                         + a.uv_derivatives[side] * (length * h1)
                         + (b_uv[side] - Point2D::ORIGIN) * h2
-                        + b.uv_derivatives[side] * (length * h3)
+                        + b.uv_derivatives[side] * (length * h3);
+                    match seconds {
+                        None => uv,
+                        Some((a_second, b_second)) => {
+                            uv + a_second.uv[side] * second_weights[0]
+                                + b_second.uv[side] * second_weights[1]
+                        }
+                    }
                 };
                 let parameter = a.parameter + (b.parameter - a.parameter) * s;
                 let mut off = self.surface_point(0, uv(0)).distance(point);
@@ -3652,58 +3717,77 @@ trait CurveFamily: Copy {
             })
     }
 
-    /// Appends the samples after `a` up to `b`, splitting the parameter
-    /// interval until each segment fits. The error of a segment goes as the
-    /// fourth power of its length, so one that strays `k⁴` times too far is
-    /// split in `k` at once. Returns the deviation the kept segments reach
-    /// (see [`Rulings::segment_error`]).
-    fn refine(
+    /// Appends the samples after `a` up to `b`, marching from `a` with a
+    /// step each segment's error sets, from [`FIRST_STEP`]. The error of a
+    /// segment goes as the fourth power of its length, the sixth on a
+    /// quintic one, so the next step is the last one scaled by the root of
+    /// `deviation` over its error, with a margin: a kept segment is grown,
+    /// a rejected one shrunk. The steps left to `b` are evened out, so the
+    /// last one is not a sliver. A segment as short as [`SHORTEST_STEP`] of
+    /// the interval is kept whatever its error. Returns the deviation the
+    /// kept segments reach (see [`Self::segment_error`]).
+    fn march(
         &self,
         component: Self::Component,
         orientation: f64,
         (a, b): (Sample, Sample),
-        depth: u32,
         deviation: f64,
         out: &mut Vec<Sample>,
     ) -> f64 {
-        let (error, off) = self.segment_error(component, &a, &b, deviation);
-        if depth >= DEEPEST_SPLIT || error <= deviation {
-            out.push(b);
-            return off;
-        }
-        if out.len() >= MOST_SAMPLES {
-            // Out of budget: the fit fails (see `MOST_SAMPLES`).
-            out.push(b);
-            return f64::INFINITY;
-        }
-        let pieces = (error / deviation)
-            .sqrt()
-            .sqrt()
-            .ceil()
-            .clamp(2.0, MOST_PIECES);
-        let step = (b.parameter - a.parameter) / pieces;
-        let mut before = a;
+        let order = if a.second_derivatives.is_some() {
+            6.0
+        } else {
+            4.0
+        };
+        let shortest = (b.parameter - a.parameter) * SHORTEST_STEP;
         let mut reached: f64 = 0.0;
-        for k in 1..pieces as usize {
-            let next = self.sample(component, a.parameter + step * k as f64, orientation);
-            reached = reached.max(self.refine(
-                component,
-                orientation,
-                (before, next),
-                depth + 1,
-                deviation,
-                out,
-            ));
-            before = next;
+        let mut start = a;
+        let mut end = self.next_end(component, orientation, (start, b), FIRST_STEP);
+        loop {
+            let (error, off) = self.segment_error(component, &start, &end, deviation);
+            // A point the closed form cannot give is as far as can be.
+            let error = if error.is_nan() { f64::INFINITY } else { error };
+            let taken = end.parameter - start.parameter;
+            let kept = error <= deviation || taken <= shortest;
+            if kept {
+                reached = reached.max(off);
+                out.push(end);
+                if end.parameter >= b.parameter {
+                    return reached;
+                }
+                start = end;
+            }
+            if out.len() >= MOST_SAMPLES {
+                // Out of budget: the fit fails (see `MOST_SAMPLES`).
+                out.push(b);
+                return f64::INFINITY;
+            }
+            let scale = (STEP_MARGIN * (deviation / error).powf(1.0 / order)).clamp(
+                1.0 / MOST_PIECES,
+                if kept { MOST_GROWTH } else { STEP_MARGIN },
+            );
+            end = self.next_end(component, orientation, (start, b), taken * scale);
         }
-        reached.max(self.refine(
-            component,
-            orientation,
-            (before, b),
-            depth + 1,
-            deviation,
-            out,
-        ))
+    }
+
+    /// The end of the next step of a march from `start` to `b`: `b` when
+    /// `step` reaches it, else the sample after an even share of what is
+    /// left, in as many steps as `step` takes.
+    #[inline]
+    fn next_end(
+        &self,
+        component: Self::Component,
+        orientation: f64,
+        (start, b): (Sample, Sample),
+        step: f64,
+    ) -> Sample {
+        let left = b.parameter - start.parameter;
+        let steps = (left / step).ceil().max(1.0);
+        if steps <= 1.0 {
+            b
+        } else {
+            self.sample(component, start.parameter + left / steps, orientation)
+        }
     }
 
     /// The fitted component (see [`QuarticCurve::fitted`]), its curves in
@@ -3711,36 +3795,48 @@ trait CurveFamily: Copy {
     fn fit(&self, component: Self::Component, confusion: f64) -> Option<IntersectionCurve> {
         let orientation = self.orientation(component);
         let deviation = SEGMENT_DEVIATION * confusion;
-        let step = TAU / FIRST_SEGMENTS as f64;
-        let mut samples = vec![self.sample(component, 0.0, orientation)];
-        let mut previous = samples[0];
-        let mut reached: f64 = 0.0;
-        for k in 1..=FIRST_SEGMENTS {
-            let next = self.sample(component, step * k as f64, orientation);
-            reached = reached.max(self.refine(
-                component,
-                orientation,
-                (previous, next),
-                0,
-                deviation,
-                &mut samples,
-            ));
-            previous = next;
-        }
+        let first = self.sample(component, 0.0, orientation);
+        let last = self.sample(component, TAU, orientation);
+        let mut samples = Vec::with_capacity(64);
+        samples.push(first);
+        let reached = self.march(
+            component,
+            orientation,
+            (first, last),
+            deviation,
+            &mut samples,
+        );
         if samples.len() > MOST_SAMPLES {
             return None;
         }
         let points: Vec<Point> = samples.iter().map(|s| s.point).collect();
         let tangents: Vec<Vector> = samples.iter().map(|s| s.tangent).collect();
         let knots = hermite_knots(&points, &tangents);
+        let seconds: Option<Vec<SecondDerivatives>> =
+            samples.iter().map(|s| s.second_derivatives).collect();
         // A loop: periodic, so that a piece of it can run across its start.
-        let curve = periodic_hermite_spline(&points, &tangents, &knots).ok()?;
+        let curve = match &seconds {
+            None => periodic_hermite_spline(&points, &tangents, &knots),
+            Some(seconds) => {
+                let curvatures: Vec<Vector> = seconds.iter().map(|s| s.curvature).collect();
+                periodic_quintic_hermite_spline(&points, &tangents, &curvatures, &knots)
+            }
+        }
+        .ok()?;
         let [first, second] = std::array::from_fn(|side| {
             if side == 1 && !self.second_parameters_fit() {
                 return Ok(None);
             }
             let (values, derivatives) = self.parameter_curve(&samples, side);
-            hermite_spline(&values, &derivatives, &knots).map(|curve| Some(Curve2D::BSpline(curve)))
+            match &seconds {
+                None => hermite_spline(&values, &derivatives, &knots),
+                Some(seconds) => {
+                    let second_derivatives: Vec<Vector2D> =
+                        seconds.iter().map(|s| s.uv[side]).collect();
+                    quintic_hermite_spline(&values, &derivatives, &second_derivatives, &knots)
+                }
+            }
+            .map(|curve| Some(Curve2D::BSpline(curve)))
         });
         Some(IntersectionCurve {
             parameter_range: curve.bounds(),
@@ -3837,6 +3933,7 @@ impl<R: Ruled, O: Other> CurveFamily for Rulings<R, O> {
             tangent,
             uv: [self.ruled.uv(on.angle, on.along), other_uv],
             uv_derivatives: [ruled_derivative, other_derivative],
+            second_derivatives: None,
         }
     }
 

@@ -1745,6 +1745,7 @@ impl<S: SecondSurface> CurveFamily for OcticFamily<'_, S> {
                     .uv_derivative(tangent, on.radial, on.cos_v, on.sin_v),
                 other_derivative,
             ],
+            second_derivatives: None,
         }
     }
 
