@@ -731,6 +731,87 @@ fn a_generator_ending_beside_the_apex_of_a_spline_cone_maps_at_its_own_v() {
 }
 
 #[test]
+fn an_iso_line_into_a_collapsed_bspline_side_maps_for_every_deviation() {
+    // A bicubic patch whose row of poles at `u = 0` is one point, as at a
+    // cone's apex. The iso line `v = 0.3` runs from the far side into the
+    // apex at a steady speed (#553). It must map at every deviation, tight
+    // or loose; an earlier reach test took the whole line for collapsed
+    // once the deviation reached the line's length.
+    let apex = Point::new(0.0, 0.0, 10.0);
+    let radii: [(f64, i32); 3] = [(1.0, 1), (2.2, 2), (3.0, 3)];
+    let angles: [f64; 4] = [0.0, 0.5, 1.0, 1.5];
+    let net: Vec<Vec<Point>> = std::iter::once(vec![apex; 4])
+        .chain(radii.iter().map(|&(r, ring)| {
+            angles
+                .iter()
+                .map(|&a| {
+                    Point::new(
+                        r * a.cos(),
+                        r * a.sin(),
+                        10.0 - 3.0 * ring as f64 + 0.3 * (3.0 * a).sin(),
+                    )
+                })
+                .collect()
+        }))
+        .collect();
+    let surface = BSplineSurface::new(
+        3,
+        3,
+        net.clone(),
+        vec![0.0, 1.0],
+        vec![4, 4],
+        vec![0.0, 1.0],
+        vec![4, 4],
+        false,
+        false,
+    )
+    .unwrap();
+    let v: f64 = 0.3;
+    let weights: Vec<f64> = (0..4)
+        .map(|j| {
+            let c = [1.0, 3.0, 3.0, 1.0][j];
+            c * v.powi(j as i32) * (1.0 - v).powi(3 - j as i32)
+        })
+        .collect();
+    let iso_poles: Vec<Point> = (0..4)
+        .rev()
+        .map(|i| {
+            (0..4).fold(Point::ORIGIN, |sum, j| {
+                sum + weights[j] * (net[i][j] - Point::ORIGIN)
+            })
+        })
+        .collect();
+    let iso = BSplineCurve::new(3, iso_poles, vec![0.0, 1.0], vec![4, 4], false).unwrap();
+    let tight = Tolerance {
+        confusion: 1e-13,
+        ..Tolerance::DEFAULT
+    };
+    for max_deviation in [1e-6, 1e-3, 1.0, 8.0, 36.0, 40.0, 56.0, 72.0, 76.0, 100.0] {
+        let approximation = curve_3d_to_uv_within(&surface, &iso, max_deviation, tight)
+            .unwrap_or_else(|error| panic!("max_deviation {max_deviation}: {error:?}"));
+        assert!(approximation.deviation() <= max_deviation);
+        let uv_curve = approximation.curve();
+        let (first, last) = (uv_curve.point_at(0.0), uv_curve.point_at(1.0));
+        assert!(
+            first.distance(Point2D::new(1.0, v)) < 1e-9,
+            "max_deviation {max_deviation}: start {first:?}"
+        );
+        assert!(
+            last.distance(Point2D::new(0.0, v)) < 1e-9,
+            "max_deviation {max_deviation}: end {last:?}"
+        );
+        for k in 0..=32 {
+            let t = k as f64 / 32.0;
+            let uv = uv_curve.point_at(t);
+            assert!(
+                uv.distance(Point2D::new(1.0 - t, v)) < 1e-8,
+                "max_deviation {max_deviation} at {t}: {uv:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_curve_starting_beside_an_apex_or_a_pole_maps_as_from_it() {
     // A cone's generator and a circle on a sphere starting a little off
     // the apex or the pole, within the confusion distance or a share of
