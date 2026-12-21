@@ -11,6 +11,14 @@ the Python distribution are versioned in lockstep.
 
 ### Fixed
 
+- `curve_3d_to_uv_within` maps an iso line into a B-spline surface's
+  collapsed pole at every deviation (#553): the reach within which an end
+  of the curve is read on a singular point grew with the asked deviation
+  alone, so at 4 to 8 times the curve's length it covered the whole line
+  and the far regular end was taken for the pole, refused as lingering.
+  The reach is now also capped by a quarter of the curve's extent, the
+  farthest any of its points lies from either end, so a loop from a pole
+  back to it still reads both ends on the pole.
 - Two conics, or a line and a conic, in crossing planes that pass within
   tol of each other twice, a hump apart, report both places (#552). The
   search forking from a start between the two approaches stopped at its
