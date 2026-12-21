@@ -311,7 +311,7 @@ pub(crate) fn curves_meet_at_most_once(a: &[[f64; 3]], b: &[[f64; 3]]) -> bool {
 /// differences (see [`meets_at_most_once`]): its axis, the chord, and its
 /// half-angle, below a right angle; `None` if the chord vanishes or a
 /// difference turns away from it.
-fn tangent_cone(points: &[[f64; 3]]) -> Option<([f64; 3], f64)> {
+pub(crate) fn tangent_cone(points: &[[f64; 3]]) -> Option<([f64; 3], f64)> {
     let axis = unit(sub(points[points.len() - 1], points[0]))?;
     let mut half = 0.0f64;
     for d in points.windows(2).filter_map(|w| unit(sub(w[1], w[0]))) {
@@ -385,7 +385,7 @@ pub(crate) fn largest_coordinate(b: &Aabb) -> f64 {
 /// The rounding a control point of a piece carries, relative to the
 /// largest coordinate of the piece: a few roundings of the coordinates,
 /// from the conversion to Bézier pieces and from the halvings.
-const POINT_ROUNDING: f64 = 16.0 * f64::EPSILON;
+pub(crate) const POINT_ROUNDING: f64 = 16.0 * f64::EPSILON;
 
 /// Whether a curve piece and a surface piece meet at most once (in
 /// space: the surface may reach one point from several parameters where

@@ -7,7 +7,7 @@ use crate::geometry::curves::ParametricCurve;
 use crate::operations::extrema::CurveCurveExtremum;
 use crate::operations::extrema::curve_curve::{curve_curve_extrema, sampled_curve_curve_extrema};
 use crate::operations::intersect::numeric::curve_curve_hull::CurveCurveHits;
-use crate::operations::intersect::numeric::{overlap_runs, pairs_with_bspline};
+use crate::operations::intersect::numeric::{overlap_runs, pairs_with_bspline, same_carrier};
 use crate::operations::intersect::results::sort_by_parameter;
 use crate::operations::intersect::{CurveCurveHit, CurveCurveIntersection};
 use crate::{Tolerance, Vector};
@@ -21,11 +21,14 @@ use crate::{Tolerance, Vector};
 /// result's [`method`](CurveCurveIntersection::method) is
 /// [`Numeric`](crate::IntersectionMethod::Numeric), its
 /// [`completeness`](CurveCurveIntersection::completeness) says whether
-/// every hit was found. Where the B-spline search leaves the curves
-/// unseparated along a stretch on which they coincide, its hits and
-/// regions are joined into an overlap, and the result stays
-/// [`Incomplete`](crate::Completeness::Incomplete) with an `Unseparated`
-/// region over it (see [`CurveCurveIntersection::overlaps`]). A tangent
+/// every hit was found. Two Bézier or B-spline curves tracing one curve,
+/// the same spline over two ranges or run backwards, overlap over the
+/// stretch their ranges share, and the result is complete once the search
+/// proves the curve passes near itself nowhere else. Where the B-spline
+/// search otherwise leaves the curves unseparated along a stretch on which
+/// they coincide, its hits and regions are joined into an overlap, and the
+/// result stays [`Incomplete`](crate::Completeness::Incomplete) with an
+/// `Unseparated` region over it (see [`CurveCurveIntersection::overlaps`]). A tangent
 /// contact, where the curves touch within confusion and part, is one hit
 /// and the result stays complete; sampled coincident curves yield a
 /// representative hit.
@@ -73,6 +76,9 @@ where
     A: ParametricCurve,
     B: ParametricCurve,
 {
+    if let Some(result) = same_carrier::intersect_on_one_carrier(a, b, tol) {
+        return result;
+    }
     let hits = search_curve_curve(a, b, tol);
     let completeness = hits.completeness().clone();
     let (hits, overlaps, completeness) =

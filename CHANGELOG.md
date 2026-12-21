@@ -11,6 +11,20 @@ the Python distribution are versioned in lockstep.
 
 ### Fixed
 
+- Two Bézier or B-spline curves that trace one curve, the same spline
+  twice or run backwards over two overlapping ranges, or a copy moved by
+  less than half the tolerance, give the overlap of their ranges and a
+  complete result (#554). Their Bézier pieces are compared one for one
+  before any search, and the search then settles the pairs of pieces
+  near the overlap by the curve's motion along one direction, so it only
+  looks for the places where the curve passes near itself away from the
+  overlap, such as across a loop. A polynomial Bézier, B-spline, line or
+  parabola whose range ends within tol of the other curve is also
+  complete now: two small pieces whose tangents stay apart and whose
+  squared distance is provably convex hold at most one contact, which
+  is reported, instead of being left unseparated. Range-end touches with
+  a circle, ellipse or hyperbola, copies moved by about the tolerance,
+  and tangencies stay incomplete.
 - `curve_3d_to_uv_within` maps an iso line into a B-spline surface's
   collapsed pole at every deviation (#553): the reach within which an end
   of the curve is read on a singular point grew with the asked deviation
