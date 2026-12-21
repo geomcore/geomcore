@@ -84,6 +84,18 @@ const LIMIT_CLEARANCE: f64 = 16.0;
 /// iso curve's extent, which the span's budget absorbs.
 const SINGULAR_REACH_SHARE: f64 = 0.25;
 
+/// The largest share of the curve's extent, the farthest any of its
+/// points lies from either end, that counts as near a singular point:
+/// capped by it, a reach from a loose deviation cannot make a short
+/// regular iso curve of the surface, as on a small patch beside the
+/// curve's end, pass for a collapsed one (#553). The extent, not the
+/// distance between the ends, keeps the reach of a loop from a pole back
+/// to it.
+const SINGULAR_REACH_CURVE_SHARE: f64 = 0.25;
+
+/// The intervals at which the curve is sampled for its extent.
+const CURVE_EXTENT_INTERVALS: usize = 8;
+
 /// The intervals at which an iso curve is sampled for its extent.
 const ISO_EXTENT_INTERVALS: usize = 8;
 
@@ -172,7 +184,8 @@ impl std::error::Error for Curve3DToUvApproximationError {}
 /// meridian keeps its own `u` up to the pole. An end of the curve within
 /// `tol.confusion` of such a point, or an eighth of `max_deviation`, is
 /// read on it, as an imported edge ending at a pole seldom ends exactly
-/// there. Along a direction closed but not periodic, as around a clamped
+/// there, provided the reach does not exceed a quarter of the curve's
+/// extent. Along a direction closed but not periodic, as around a clamped
 /// B-spline pipe whose first and last rows of poles coincide, the UV
 /// curve is continuous across the seam as on a periodic surface: a curve
 /// along the seam keeps one side, one around the closed direction runs
@@ -333,7 +346,9 @@ struct Inversion<'a, S: ?Sized, C: ?Sized> {
     /// The farthest the curve may be from the surface.
     farthest: f64,
     /// The largest extent of an iso curve through an end of the curve at
-    /// which the end is read on a singular point.
+    /// which the end is read on a singular point, capped by a share of
+    /// the curve's extent so a loose deviation cannot reach a regular
+    /// short side.
     singular_reach: f64,
     /// The asked deviation, the farthest the curve may be from the surface
     /// where the projection snaps its distance to zero.
@@ -359,6 +374,19 @@ where
         tol: Tolerance,
     ) -> Result<Self, Curve3DToUvApproximationError> {
         let farthest = max_deviation / SAMPLING_MARGIN;
+        let from_deviation = tol
+            .confusion
+            .max(SINGULAR_REACH_SHARE * farthest)
+            .min(0.5 * farthest);
+        let (start, end) = (curve.point_at(first), curve.point_at(last));
+        let extent = (0..=CURVE_EXTENT_INTERVALS)
+            .map(|k| {
+                let point = curve
+                    .point_at(first + (last - first) * (k as f64 / CURVE_EXTENT_INTERVALS as f64));
+                point.distance(start).max(point.distance(end))
+            })
+            .fold(0.0, f64::max);
+        let reach_cap = (SINGULAR_REACH_CURVE_SHARE * extent).max(tol.confusion);
         let mut inversion = Inversion {
             surface,
             curve,
@@ -378,10 +406,7 @@ where
                 ),
             ],
             farthest,
-            singular_reach: tol
-                .confusion
-                .max(SINGULAR_REACH_SHARE * farthest)
-                .min(0.5 * farthest),
+            singular_reach: from_deviation.min(reach_cap),
             max_deviation,
             tol,
             lift: Vec::with_capacity(LIFT_SAMPLE_COUNT + 1),
