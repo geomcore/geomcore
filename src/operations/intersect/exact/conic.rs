@@ -593,6 +593,20 @@ pub(crate) fn intersect_conic_conic<A: Conic, B: Conic>(
     ConicConicIntersection::Hits(hits.to_vec())
 }
 
+/// Whether the points `first(s)` and `second(t)` stand within the point
+/// tolerance of `point`: the true distance between the curves there.
+#[inline]
+fn stands_together<A: Conic, B: Conic>(
+    first: &A,
+    s: f64,
+    second: &B,
+    t: f64,
+    point: Point,
+    tol: Tolerance,
+) -> bool {
+    first.point_at(s).distance(second.point_at(t)) <= point_tolerance(point, tol).confusion
+}
+
 /// Adds to `hits` each approach of `conic` and `other` farther than
 /// confusion from every hit already there, while room remains.
 fn keep_approaches<A: Conic, B: Conic>(
@@ -603,6 +617,18 @@ fn keep_approaches<A: Conic, B: Conic>(
     tol: Tolerance,
 ) {
     for near in approaches {
+        let first_parameter = conic.parameter_in_bounds(near.first_parameter, tol);
+        let second_parameter = other.parameter_in_bounds(near.second_parameter, tol);
+        if !stands_together(
+            conic,
+            first_parameter,
+            other,
+            second_parameter,
+            near.point,
+            tol,
+        ) {
+            continue;
+        }
         let confusion = point_tolerance(near.point, tol).confusion;
         if hits.len() < 4
             && hits
@@ -610,9 +636,9 @@ fn keep_approaches<A: Conic, B: Conic>(
                 .all(|k| k.point.distance(near.point) > confusion)
         {
             hits.push(CurveCurveHit {
-                first_parameter: conic.parameter_in_bounds(near.first_parameter, tol),
+                first_parameter,
                 point: near.point,
-                second_parameter: other.parameter_in_bounds(near.second_parameter, tol),
+                second_parameter,
                 multiplicity: 1,
             });
         }

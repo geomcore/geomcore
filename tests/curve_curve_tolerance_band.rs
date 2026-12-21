@@ -60,11 +60,18 @@ macro_rules! checked {
         assert!(result.is_complete(), "{result:?}");
         let slack = 1.0 + 1e-6;
         for hit in result.hits() {
-            let on_first = first.point_at(hit.first_parameter).distance(hit.point);
-            let on_second = second.point_at(hit.second_parameter).distance(hit.point);
+            let at_first = first.point_at(hit.first_parameter);
+            let at_second = second.point_at(hit.second_parameter);
+            let on_first = at_first.distance(hit.point);
+            let on_second = at_second.distance(hit.point);
             assert!(
                 on_first <= slack * tol.confusion && on_second <= slack * tol.confusion,
                 "hit {hit:?} lies {on_first:e} from the first curve and {on_second:e} from the second"
+            );
+            let gap = at_first.distance(at_second);
+            assert!(
+                gap <= slack * tol.confusion,
+                "hit {hit:?} leaves a gap of {gap:e} between the curves"
             );
         }
         for overlap in result.overlaps() {
@@ -1118,4 +1125,288 @@ fn test_near_coincident_ellipses_overlap_across_the_second_ones_seam() {
     let result = checked!(first, second, tolerance(1e-7));
     assert!(answers(&result, 1.0, 0.0), "{result:?}");
     assert!(answers(&result, 6.0, 0.0), "{result:?}");
+}
+
+// #552: conics in crossing planes passing within confusion.
+
+/// Checks the two approaches of a crossing-plane pair of #552, each at
+/// its parameter on the first curve, and that no other hit is reported.
+macro_rules! checked_552_pair {
+    ($first:expr, $second:expr, $tol:expr, $approaches:expr) => {{
+        let result = checked!($first, $second, $tol);
+        assert_eq!(result.hits().len(), 2, "{result:?}");
+        assert!(result.overlaps().is_empty(), "{result:?}");
+        for (parameter, window) in $approaches {
+            assert!(has_hit_near(&result, parameter, window), "{result:?}");
+        }
+        result
+    }};
+}
+
+#[test]
+fn test_552_line_circle_scale_0_01_reports_both_approaches_and_not_the_crossing() {
+    // The line crosses the circle's plane 1.0013 tol from the circle at
+    // t = 0; the two approaches, 0.989 tol apart, sit either side at
+    // t = ±2.56e-6.
+    let tol = tolerance(1e-9);
+    let line = Line::new(
+        Point::new(
+            0.050869947009573056,
+            0.35624601422873453,
+            0.22401382851853271,
+        ),
+        Vector::new(0.9067146953118721, -0.11725991762708518, 0.4051155057802504),
+    )
+    .unwrap();
+    let circle = Circle::from_frame(
+        frame(
+            [0.04248339589435116, 0.3442666419542643, 0.23931689355695202],
+            [0.9383904878153436, -0.0664048678523749, 0.3391366773193222],
+            [-0.3139151106869833, -0.5741498581656087, 0.7561806951058659],
+            [
+                0.14450119605062262,
+                -0.8160528989556499,
+                -0.5596222569251686,
+            ],
+        ),
+        0.02116656339152193,
+    )
+    .unwrap();
+    let first = TrimmedCurve::new(line, -0.014841586837094651, 0.01420031065249585).unwrap();
+    let second = TrimmedCurve::new(circle, 0.7245993376043822, 5.065230705251975).unwrap();
+    checked_552_pair!(first, second, tol, [(-2.56e-6, 1e-6), (2.56e-6, 1e-6)]);
+}
+
+#[test]
+fn test_552_line_circle_scale_1000_reports_both_approaches_and_not_the_crossing() {
+    // The line crosses the circle's plane 1.172 tol from the circle at
+    // t = 0; the two approaches, 0.899 tol apart, sit either side at
+    // t = -0.4363 and 0.4362.
+    let tol = tolerance(1e-4);
+    let line = Line::new(
+        Point::new(25165.855757558562, 23786.91288723144, 41850.27444212486),
+        Vector::new(
+            -0.8461208891907362,
+            0.46467902948651024,
+            -0.26106098986741155,
+        ),
+    )
+    .unwrap();
+    let circle = Circle::from_frame(
+        frame(
+            [24506.36143002199, 23002.61852608081, 42591.736367779034],
+            [0.01956956579007536, -0.7729067367613842, 0.6342177925316005],
+            [
+                0.9936809396446812,
+                -0.055086559672404486,
+                -0.0977939728731902,
+            ],
+            [0.11052249672194142, 0.632123917608191, 0.7669446723890986],
+        ),
+        1264.8384839694656,
+    )
+    .unwrap();
+    let first = TrimmedCurve::new(line, -986.9501716747599, 634.7851788703503).unwrap();
+    let second = TrimmedCurve::new(circle, 0.6095060176360774, 4.7916913108938175).unwrap();
+    checked_552_pair!(first, second, tol, [(-0.4363, 1e-2), (0.4362, 1e-2)]);
+}
+
+#[test]
+fn test_552_circle_parabola_reports_both_approaches() {
+    // The circle passes within tol of the parabola twice, 0.996 tol
+    // apart, around 11.15288 and 11.15351 on the circle.
+    let tol = tolerance(1e-7);
+    let circle = Circle::from_frame(
+        frame(
+            [47.165221812515746, -30.294756601375582, -1.714767984647875],
+            [0.16200074621448593, -0.9241269771885319, 0.3460420325023197],
+            [
+                -0.9070128260771223,
+                -0.2775777044795397,
+                -0.3166675722385561,
+            ],
+            [
+                0.3886945993418761,
+                -0.26256417883682465,
+                -0.8831628164920682,
+            ],
+        ),
+        2.4220740654405497,
+    )
+    .unwrap();
+    let parabola = Parabola::from_frame(
+        frame(
+            [49.2543600433171, -30.558977468857258, -0.6637524880172487],
+            [
+                -0.8597298821769196,
+                0.4609473989965691,
+                -0.21998187436777075,
+            ],
+            [-0.502991443324461, -0.8388974664857056, 0.2079679029712037],
+            [-0.08867997313055247, 0.2894452212114793, 0.9530778175382125],
+        ),
+        0.4835937506809073,
+    )
+    .unwrap();
+    let first = TrimmedCurve::new(circle, 5.935688423024005, 12.21887373020359).unwrap();
+    let second = TrimmedCurve::new(parabola, -2.2321797723546855, -0.049621299184600565).unwrap();
+    checked_552_pair!(first, second, tol, [(11.15288, 1e-4), (11.15351, 1e-4)]);
+}
+
+#[test]
+fn test_552_parabola_hyperbola_reports_both_approaches() {
+    // The curves pass within tol of each other twice, 0.936 tol apart,
+    // around 0.75525 and 0.75613 on the parabola.
+    let tol = tolerance(1e-7);
+    let parabola = Parabola::from_frame(
+        frame(
+            [49.73058852200711, -46.73108188563092, 8.74098967767124],
+            [
+                -0.028437737849651396,
+                0.48242566067845455,
+                -0.8754751721122371,
+            ],
+            [
+                0.3105208467612007,
+                -0.8282346705648259,
+                -0.46648058287680216,
+            ],
+            [
+                -0.9501410941500749,
+                -0.2851189442905029,
+                -0.12625010421369048,
+            ],
+        ),
+        0.712767606430524,
+    )
+    .unwrap();
+    let hyperbola = Hyperbola::from_frame(
+        frame(
+            [50.17557173250202, -48.200275200220496, 6.7588307385755275],
+            [0.01563164065863554, 0.5606286571336557, 0.8279197790914488],
+            [
+                0.9884116932475684,
+                0.11637404220160633,
+                -0.09746490113437474,
+            ],
+            [
+                -0.15098998795216187,
+                0.8198491270362936,
+                -0.5523128030708987,
+            ],
+        ),
+        1.234582183069845,
+        0.2511853538299615,
+    )
+    .unwrap();
+    let first = TrimmedCurve::new(parabola, -2.1380002005483436, 1.673027725977033).unwrap();
+    let second = TrimmedCurve::new(hyperbola, -1.1965922735039882, -0.5078524347060617).unwrap();
+    checked_552_pair!(first, second, tol, [(0.75525, 1e-4), (0.75613, 1e-4)]);
+}
+
+#[test]
+fn test_552_parabola_hyperbola_scale_1000_reports_both_approaches() {
+    // The curves pass within tol of each other twice, 0.709 tol apart,
+    // around -419.60 and -419.25 on the parabola.
+    let tol = tolerance(1e-4);
+    let parabola = Parabola::from_frame(
+        frame(
+            [48098.48597194064, 24219.123409162847, 41951.39819847284],
+            [0.26372315435143723, 0.2203966098568064, 0.9390822286799781],
+            [0.88712635164691, -0.4376882871006734, -0.14640969759043193],
+            [0.37875709111853106, 0.8716962187015069, -0.3109481761144831],
+        ),
+        122.29881064348862,
+    )
+    .unwrap();
+    let hyperbola = Hyperbola::from_frame(
+        frame(
+            [47624.391342430914, 24403.673261338565, 42988.44127398595],
+            [0.2935477563234482, 0.4924776895347362, -0.8193262110222017],
+            [
+                0.05777041710883125,
+                -0.8646582448153008,
+                -0.49902775331638105,
+            ],
+            [
+                -0.9541971985205894,
+                0.09915566037020396,
+                -0.28226912929331754,
+            ],
+        ),
+        515.3260590720505,
+        393.7294706321088,
+    )
+    .unwrap();
+    let first = TrimmedCurve::new(parabola, -1192.1653364591773, 1081.3086381031924).unwrap();
+    let second = TrimmedCurve::new(hyperbola, -0.28187414887833495, 1.285132726991748).unwrap();
+    checked_552_pair!(first, second, tol, [(-419.60, 0.1), (-419.25, 0.1)]);
+}
+
+#[test]
+fn test_552_parabola_parabola_scale_0_01_reports_both_approaches() {
+    // The curves pass within tol of each other twice, 0.026 tol apart,
+    // around -0.0039425 and -0.0039392 on the first parabola.
+    let tol = tolerance(1e-9);
+    let first_parabola = Parabola::from_frame(
+        frame(
+            [-0.2717329309860908, 0.4669846442663141, -0.4671810305773776],
+            [0.469907897073149, 0.8787840580052263, 0.08321747210867331],
+            [
+                0.33276532361903494,
+                -0.08903751784026076,
+                -0.9387968682380466,
+            ],
+            [-0.817590244355331, 0.46883995116959937, -0.3342682942222878],
+        ),
+        0.0005616884507362055,
+    )
+    .unwrap();
+    let second_parabola = Parabola::from_frame(
+        frame(
+            [-0.2678872791055739, 0.4771380437710576, -0.4600555022753413],
+            [
+                -0.10575551026936383,
+                -0.8097110846574325,
+                0.5772206956013884,
+            ],
+            [
+                -0.36182176271017075,
+                -0.5093521451669728,
+                -0.7807979279193229,
+            ],
+            [0.9262293366531702, -0.2914246928396552, -0.2391042959177882],
+        ),
+        0.003680378468728187,
+    )
+    .unwrap();
+    let first =
+        TrimmedCurve::new(first_parabola, -0.022857133906328004, 0.005628043420568859).unwrap();
+    let second =
+        TrimmedCurve::new(second_parabola, -0.01437201266847658, 0.011502447084538707).unwrap();
+    checked_552_pair!(first, second, tol, [(-0.0039425, 1e-5), (-0.0039392, 1e-5)]);
+}
+
+#[test]
+fn test_552_two_circles_report_only_the_closer_approach() {
+    // At confusion 0.0285 the circles come within tol once, at gap
+    // 0.02756; the second approach, at gap 0.0807, is past tol.
+    let first = Circle::new(Point::ORIGIN, Vector::Z, 1.0).unwrap();
+    let second = Circle::new(
+        Point::new(-0.48452, -0.01951, 0.53063),
+        Vector::new(-0.96563, -0.18482, 0.18277),
+        1.00783,
+    )
+    .unwrap();
+    let result = checked!(first, second, tolerance(0.0285));
+    let [hit] = result.hits() else {
+        panic!("expected one hit, got {result:?}");
+    };
+    assert!(result.overlaps().is_empty(), "{result:?}");
+    assert_eq!(hit.multiplicity, 1);
+    let gap = first
+        .point_at(hit.first_parameter)
+        .distance(second.point_at(hit.second_parameter));
+    assert!((gap - 0.02756).abs() < 1e-4, "{gap}");
+    assert!(has_hit_near(&result, 4.26863, 1e-3), "{result:?}");
 }
