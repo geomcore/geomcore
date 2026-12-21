@@ -854,3 +854,30 @@ fn a_curve_starting_beside_an_apex_or_a_pole_maps_as_from_it() {
         );
     }
 }
+
+#[test]
+fn a_loop_from_a_pole_back_to_it_reads_both_ends_on_the_pole() {
+    // A circle through a sphere's south pole, from just past the pole round
+    // to just before it: its ends are as close as the gap, but the loop is
+    // the circle's size. The reach toward the pole is capped by the
+    // curve's extent, not by the distance between its ends, so both ends
+    // are still read on the pole and the deviation stays that of the
+    // closed loop (#553's cap).
+    let sphere = Sphere::new(Point::ORIGIN, 1.0).unwrap();
+    let frame = Frame::new(
+        Point::new(-0.5, 0.0, -0.5),
+        Vector::new(1.0, 0.0, 1.0),
+        Vector::new(1.0, 0.0, -1.0),
+    )
+    .unwrap();
+    let circle = Circle::from_frame(frame, FRAC_1_SQRT_2).unwrap();
+    for gap in [1e-9, 1e-7, 1e-6, 1e-5, 3e-5] {
+        let pole_loop = TrimmedCurve::new(circle, gap, TAU - gap).unwrap();
+        let approximation = approximated(&sphere, &pole_loop, 5e-4);
+        assert!(approximation.deviation() < 1e-4, "{gap}: {approximation:?}");
+        for parameter in [gap, TAU - gap] {
+            let uv = uv_in_period(&approximation, parameter);
+            assert!((uv.y + FRAC_PI_2).abs() < 1e-8, "{gap}: {uv:?}");
+        }
+    }
+}

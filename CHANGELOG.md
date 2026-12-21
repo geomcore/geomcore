@@ -16,8 +16,9 @@ the Python distribution are versioned in lockstep.
   of the curve is read on a singular point grew with the asked deviation
   alone, so at 4 to 8 times the curve's length it covered the whole line
   and the far regular end was taken for the pole, refused as lingering.
-  The reach is now also capped by a quarter of the curve's end-to-end
-  distance.
+  The reach is now also capped by a quarter of the curve's extent, the
+  farthest any of its points lies from either end, so a loop from a pole
+  back to it still reads both ends on the pole.
 
 ## [0.55.0] - 2026-12-15
 
