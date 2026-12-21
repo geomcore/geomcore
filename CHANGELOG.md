@@ -9,6 +9,19 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+### Fixed
+
+- Two conics, or a line and a conic, in crossing planes that pass within
+  tol of each other twice, a hump apart, report both places (#552). The
+  search forking from a start between the two approaches stopped at its
+  first step when the distance there was flat in rounding, so both forks
+  searched again from the start and found one place, or none. It now
+  passes those steps until the distance falls past the coordinates'
+  rounding. A line meeting a circle's plane off the circle, with no
+  approach within tol found, no longer reports a tangent point there, and
+  an approach is kept only where the curves stand within tol of each
+  other at its parameters.
+
 ## [0.55.0] - 2026-12-15
 
 Answers in the tolerance band, offsets, and a faster torus section.

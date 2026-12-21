@@ -325,7 +325,7 @@ impl IntersectExact<Circle> for Line {
                                 (one.first_parameter, one.point),
                                 (other.first_parameter, other.point),
                             ),
-                            _ => LineCircleIntersection::Tangent(t, q),
+                            _ => LineCircleIntersection::Empty,
                         }
                     }
                     LineCircle2DIntersection::Empty => LineCircleIntersection::Empty,
@@ -847,7 +847,7 @@ fn line_meets_placed_conic(
                     match near[..] {
                         [near] => LineConicIntersection::Tangent(hit(&near)),
                         [one, other] => LineConicIntersection::Points(hit(&one), hit(&other)),
-                        _ => LineConicIntersection::Tangent(lone),
+                        _ => LineConicIntersection::Empty,
                     }
                 }
                 _ => LineConicIntersection::Empty,

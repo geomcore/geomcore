@@ -31,6 +31,10 @@ const MODEL_REACH: f64 = 16.0;
 /// model's least value says little.
 const FAR: f64 = 1024.0;
 
+/// The rounding of a point's coordinates, as a share of the largest:
+/// distances that differ by less are equal.
+const POINT_ROUNDING: f64 = 16.0 * f64::EPSILON;
+
 /// The most doublings of the step that leaves a start between two
 /// approaches.
 const LEAVING_STEPS: u32 = 64;
@@ -210,7 +214,7 @@ fn keep(found: &mut InlineList<NearestApproach, 2>, place: Place, tol: Tolerance
 fn within_confusion(place: Place, tol: Tolerance) -> Option<NearestApproach> {
     let point = place.p + (place.q - place.p) * 0.5;
     let largest = point.x.abs().max(point.y.abs()).max(point.z.abs());
-    let confusion = tol.confusion.max(16.0 * f64::EPSILON * largest);
+    let confusion = tol.confusion.max(POINT_ROUNDING * largest);
     (place.squared.sqrt() <= confusion).then_some(NearestApproach {
         first_parameter: place.s,
         second_parameter: place.t,
@@ -356,7 +360,11 @@ where
 }
 
 /// The place where the distance stops falling along `(ds, dt)` from
-/// `place`, by steps doubling from about a confusion's length.
+/// `place`, by steps doubling from about a confusion's length. At a
+/// start between two approaches the distance can stay flat or wobble in
+/// rounding over the first steps: they are passed until it falls past
+/// [`POINT_ROUNDING`] of the coordinates, so each fork leaves the start
+/// rather than both searching again from it (#552).
 fn leave<A, B>(first: &A, second: &B, place: Place, (ds, dt): (f64, f64), tol: Tolerance) -> Place
 where
     A: ParametricCurve + ?Sized,
@@ -368,7 +376,13 @@ where
         return place;
     }
     let mut fraction = tol.confusion / length;
+    let largest = [place.p, place.q]
+        .iter()
+        .map(|point| point.x.abs().max(point.y.abs()).max(point.z.abs()))
+        .fold(0.0, f64::max);
+    let left = place.squared.sqrt() - POINT_ROUNDING * largest;
     let mut best = place;
+    let mut fell = false;
     for _ in 0..LEAVING_STEPS {
         let next = Place::at(
             first,
@@ -376,10 +390,12 @@ where
             second,
             place.t + fraction * dt,
         );
-        if next.squared.is_nan() || next.squared >= best.squared {
+        if next.squared.is_finite() && next.squared < best.squared {
+            best = next;
+            fell |= next.squared.sqrt() < left;
+        } else if fell {
             break;
         }
-        best = next;
         fraction *= 2.0;
     }
     best
