@@ -23,6 +23,7 @@
 
 use crate::Tolerance;
 use crate::geometry::curves::{BSplineCurve, ParametricCurve};
+use crate::math::numeric::bernstein::restrict;
 use crate::operations::intersect::numeric::bezier_pieces::{
     POINT_ROUNDING, curve_box, dot, largest_coordinate, norm, sub,
 };
@@ -82,6 +83,7 @@ pub(crate) struct SameCarrier<'a> {
     /// The most the curves differ by at corresponding parameters, the
     /// rounding of the control points included.
     deviation: f64,
+    rounding: f64,
     /// The range of the first curve over which the second one's range
     /// lies, `low < high`.
     overlap: (f64, f64),
@@ -94,8 +96,8 @@ pub(crate) struct SameCarrier<'a> {
 impl<'a> SameCarrier<'a> {
     /// `a` and `b` when they are polynomial B-splines (or trimmed ones) of
     /// one degree, neither periodic, whose Bézier pieces over the knot
-    /// spans match one for one, in the same order or reversed, within half
-    /// of `tol.confusion`, and whose ranges share a stretch; else `None`.
+    /// spans match one for one, in the same order or reversed, within
+    /// `tol.confusion` over their shared stretch; else `None`.
     ///
     /// The first control points are compared before the rest: two curves
     /// that do not trace one curve are told apart there at once.
@@ -127,38 +129,63 @@ impl<'a> SameCarrier<'a> {
             }
         };
         let start = &pieces_first.piece(0)[0];
-        let half = 0.5 * tol.confusion;
-        if apart(start, matched(false, 0, 0)) > half && apart(start, matched(true, 0, 0)) > half {
+        // Screen unrelated pairs before inspecting their spans. The full
+        // pole distance bounds the motion test even outside the trims.
+        let limit = 2.0 * tol.confusion;
+        if apart(start, matched(false, 0, 0)) > limit && apart(start, matched(true, 0, 0)) > limit {
             return None;
         }
         let rounding = POINT_ROUNDING
             * largest_coordinate(&curve_box(first)).max(largest_coordinate(&curve_box(second)));
-        let allowed = half - rounding;
-        let deviation_of = |reversed: bool| {
-            let mut deviation = 0.0f64;
-            for span in 0..spans {
-                for (point, x) in pieces_first.piece(span).iter().enumerate() {
-                    deviation = deviation.max(apart(x, matched(reversed, span, point)));
-                    if deviation > allowed {
+        let allowed = tol.confusion - rounding;
+        let try_direction = |reversed: bool| {
+            let mut carrier = SameCarrier {
+                first,
+                second,
+                reversed,
+                deviation: rounding,
+                rounding,
+                overlap: a.bounds(),
+                second_range: b.bounds(),
+                confusion: tol.confusion,
+            };
+            let (low, high) = carrier.on_first(carrier.second_range);
+            carrier.overlap = (carrier.overlap.0.max(low), carrier.overlap.1.min(high));
+            if carrier.overlap.0 >= carrier.overlap.1 || allowed <= 0.0 {
+                return None;
+            }
+            for (span, knots) in first.knots().windows(2).enumerate() {
+                let piece = pieces_first.piece(span);
+                let difference = |(i, x): (usize, &[f64; 4])| {
+                    sub(euclidean(x), euclidean(matched(reversed, span, i)))
+                };
+                let deviation = piece
+                    .iter()
+                    .enumerate()
+                    .map(difference)
+                    .map(norm)
+                    .fold(0.0, f64::max);
+                if deviation > limit {
+                    return None;
+                }
+                carrier.deviation = carrier.deviation.max(deviation + rounding);
+                if deviation <= allowed {
+                    continue;
+                }
+                let low = carrier.overlap.0.max(knots[0]);
+                let high = carrier.overlap.1.min(knots[1]);
+                if low < high {
+                    let local = |u| (u - knots[0]) / (knots[1] - knots[0]);
+                    let mut delta: Vec<_> = piece.iter().enumerate().map(difference).collect();
+                    restrict(&mut delta, local(low), local(high));
+                    if !within_confusion(&delta, allowed, 8) {
                         return None;
                     }
                 }
             }
-            Some((reversed, deviation))
+            Some(carrier)
         };
-        let (reversed, deviation) = deviation_of(false).or_else(|| deviation_of(true))?;
-        let mut carrier = SameCarrier {
-            first,
-            second,
-            reversed,
-            deviation: deviation + rounding,
-            overlap: a.bounds(),
-            second_range: b.bounds(),
-            confusion: tol.confusion,
-        };
-        let (low, high) = carrier.on_first(carrier.second_range);
-        carrier.overlap = (carrier.overlap.0.max(low), carrier.overlap.1.min(high));
-        (carrier.overlap.0 < carrier.overlap.1).then_some(carrier)
+        try_direction(false).or_else(|| try_direction(true))
     }
 
     /// The overlap of the two ranges, on both curves.
@@ -263,7 +290,7 @@ impl<'a> SameCarrier<'a> {
                 .map(|d| dot(*d, direction))
                 .fold(f64::INFINITY, f64::min)
         };
-        let least_first = least(&along_first);
+        let least_first = least(&along_first) - 2.0 * self.rounding;
         let least_second = least(&along_second) - 2.0 * self.deviation;
         if !(least_first > 0.0 && least_second > 0.0) {
             return false;
@@ -272,7 +299,7 @@ impl<'a> SameCarrier<'a> {
         let speed = (degree * least_first / (first_range.1 - first_range.0))
             .min(degree * least_second / (on_first.1 - on_first.0));
         let gap_chord = if gap > 0.0 {
-            chord + self.deviation
+            chord + self.deviation + self.rounding
         } else {
             0.0
         };
@@ -312,4 +339,21 @@ fn corresponding(from: &[f64], to: &[f64], reversed: bool, x: f64) -> f64 {
     } else {
         start + fraction * (end - start)
     }
+}
+
+/// A Bézier difference stays inside the tolerance ball if its control
+/// polygon does. Its endpoints lie on the curve. Subdivide only when
+/// interior poles protrude, falling back to the ordinary search on doubt.
+fn within_confusion(delta: &[[f64; 3]], allowed: f64, depth: usize) -> bool {
+    if delta.iter().all(|&p| norm(p) <= allowed) {
+        return true;
+    }
+    if depth == 0 || norm(delta[0]) > allowed || norm(delta[delta.len() - 1]) > allowed {
+        return false;
+    }
+    [(0.0, 0.5), (0.5, 1.0)].into_iter().all(|(low, high)| {
+        let mut half = delta.to_vec();
+        restrict(&mut half, low, high);
+        within_confusion(&half, allowed, depth - 1)
+    })
 }

@@ -204,6 +204,14 @@ where
             follower.known.push((t, s));
         }
     }
+    let mut hits = hits;
+    if reason == IncompleteReason::BudgetExhausted {
+        let extra = follower.span_contacts(&hits);
+        if !extra.is_empty() {
+            hits.extend(extra);
+            hits = distinct_contacts(first, second, hits, tol);
+        }
+    }
     let anchors = hits
         .iter()
         .map(|hit| (hit.first_parameter, hit.first_parameter))
@@ -369,6 +377,62 @@ impl<A: ParametricCurve, B: ParametricCurve> Follower<'_, A, B> {
         let d_second = self.second.derivative(s, 1);
         let across = d_first.cross(unit(d_second)).magnitude();
         across * spacing <= 2.0 * self.tol.confusion
+    }
+
+    /// A grid over the whole curve can miss a shallow crossing on a
+    /// short knot span of a moved copy. Follow each span separately and
+    /// refine local minima of the distance, including those at knots.
+    /// These are additional witnesses only. They settle no region.
+    fn span_contacts(&self, hits: &[CurveCurveHit]) -> Vec<CurveCurveHit> {
+        let (Some(a), Some(b)) = (self.first.as_bspline(), self.second.as_bspline()) else {
+            return Vec::new();
+        };
+        if a.degree() != b.degree()
+            || a.knots().len() != b.knots().len()
+            || a.is_periodic()
+            || b.is_periodic()
+        {
+            return Vec::new();
+        }
+        let (low, high) = self.first.bounds();
+        let mut probes = Vec::new();
+        for knots in a.knots().windows(2) {
+            let start = knots[0].max(low);
+            let end = knots[1].min(high);
+            if start < end {
+                for i in 0..RUN_SAMPLES {
+                    let t = start + (end - start) * (i as f64 / RUN_SAMPLES as f64);
+                    probes.push((t, self.distance(t).unwrap_or(f64::INFINITY)));
+                }
+            }
+        }
+        probes.push((high, self.distance(high).unwrap_or(f64::INFINITY)));
+        // A second minimum on one continuous stretch is the same
+        // contact. Add a hit only across a sampled gap from known hits.
+        let gaps: Vec<_> = probes
+            .iter()
+            .filter_map(|&(t, d)| (d > self.tol.confusion).then_some(t))
+            .collect();
+        let run = |t| gaps.partition_point(|&gap| gap < t);
+        let mut represented = vec![false; gaps.len() + 1];
+        for hit in hits {
+            represented[run(hit.first_parameter)] = true;
+        }
+        let mut result = Vec::new();
+        for (i, &(_, distance)) in probes.iter().enumerate() {
+            let left = probes[i.saturating_sub(1)];
+            let right = probes[(i + 1).min(probes.len() - 1)];
+            if distance <= left.1
+                && distance <= right.1
+                && (distance < left.1 || distance < right.1)
+                && let Some(hit) = self.contact((left.0, right.0))
+                && !represented[run(hit.first_parameter)]
+            {
+                represented[run(hit.first_parameter)] = true;
+                result.push(hit);
+            }
+        }
+        result
     }
 
     /// The contact over a stretch `run` where the curves stay within

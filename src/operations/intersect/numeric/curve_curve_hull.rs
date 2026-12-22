@@ -9,8 +9,8 @@ use crate::math::numeric::solve_2x2;
 use crate::math::parameter_domain::ParameterDomain;
 use crate::operations::extrema::CurveCurveExtremum;
 use crate::operations::intersect::numeric::bezier_pieces::{
-    CurvePieces, apart_along, bounding_box, box_size, cross, curve_box, curves_meet_at_most_once,
-    dot, euclidean, norm, sub, tangent_cone,
+    CurvePieces, POINT_ROUNDING, apart_along, bounding_box, box_size, cross, curve_box,
+    curves_meet_at_most_once, dot, euclidean, largest_coordinate, norm, sub, tangent_cone,
 };
 use crate::operations::intersect::numeric::curve_curve::distinct_contacts;
 use crate::operations::intersect::numeric::same_carrier::SameCarrier;
@@ -19,7 +19,7 @@ use crate::operations::intersect::numeric::subdivision::{
 };
 use crate::operations::intersect::results::completeness::box_union;
 use crate::operations::intersect::{Completeness, CurveCurveHit, CurveCurveRegion};
-use crate::{Point, Tolerance, Vector};
+use crate::{Point, Side, Tolerance, Vector};
 use std::ops::Deref;
 
 /// The hits of a numeric curve–curve intersection, ordered by parameter
@@ -274,8 +274,7 @@ impl PairTests for CandidateHits<'_> {
                 if settles {
                     return Visit::Settled;
                 }
-            }
-            if self.settles_by_convex_distance(pairs, node) {
+            } else if self.settles_by_convex_distance(pairs, node) {
                 return Visit::Settled;
             }
         }
@@ -313,22 +312,19 @@ impl CandidateHits<'_> {
     /// point found stays above the squared confusion over the whole pair
     /// holds no hit and is settled too.
     fn settles_by_convex_distance(&mut self, pairs: &Subdivision, node: &Node) -> bool {
-        let polynomial = |k: usize| {
-            let net = pairs.net(k, node);
-            let weight = net[3];
-            net.as_chunks::<4>()
-                .0
-                .iter()
-                .all(|point| point[3] == weight)
-        };
-        if !(polynomial(0) && polynomial(1) && distance_is_convex(pairs.points(0), pairs.points(1)))
-        {
+        if !distance_is_convex(pairs, node) {
             return false;
         }
         let [(a, ra), (b, rb)] = self.curves;
         let ranges = [node.range(0), node.range(1)];
         let [s, t] = closest_pair_inside(a, b, ranges);
-        let (point, (q, dq)) = (a.first_derivatives(s), b.first_derivatives(t));
+        // At a knot the supporting plane must use the derivative inside
+        // this piece, even when the following span turns back.
+        let side = |x, high| if x == high { Side::Below } else { Side::Above };
+        let (point, (q, dq)) = (
+            a.first_derivatives_sided(s, side(s, ranges[0].1)),
+            b.first_derivatives_sided(t, side(t, ranges[1].1)),
+        );
         let difference = point.0 - q;
         let squared = difference.square_magnitude();
         let confusion = self.tol.confusion;
@@ -454,7 +450,7 @@ fn closest_pair(a: &BSplineCurve, b: &BSplineCurve, mut x: [f64; 2]) -> Option<[
 }
 
 /// Whether the squared distance `g(s, t) = |A(s) - B(t)|^2` between the
-/// polynomial curve pieces with the Euclidean control points `a` and `b` is
+/// polynomial or rational quadratic pieces at `node` is
 /// convex over their parameters.
 ///
 /// Half the Hessian of `g` is `J^T J + diag(F . A'', -F . B'')`, with `F =
@@ -462,7 +458,7 @@ fn closest_pair(a: &BSplineCurve, b: &BSplineCurve, mut x: [f64; 2]) -> Option<[
 /// `|A'|^2 |B'|^2 sin^2(angle) / (|A'|^2 + |B'|^2)`, the angle being the one
 /// between the tangents, and the diagonal term is at most `|F|` times the
 /// larger second derivative. Over the pieces' own parameters, each from 0
-/// to 1, the derivatives of a piece of degree `n` are positive combinations
+/// to 1, the derivatives of a polynomial piece of degree `n` are positive combinations
 /// of `n` times the consecutive differences of its control points, and the
 /// second derivatives of `n (n - 1)` times the second differences; `|F|` is
 /// at most the greatest distance between control points of the two pieces.
@@ -472,45 +468,80 @@ fn closest_pair(a: &BSplineCurve, b: &BSplineCurve, mut x: [f64; 2]) -> Option<[
 /// cone's axis, and the bound on the eigenvalue then exceeding the bound
 /// on the diagonal term proves `g` convex. Convexity does not depend on how
 /// the parameters are scaled, so it holds over the curves' parameters too.
-fn distance_is_convex(a: &[[f64; 3]], b: &[[f64; 3]]) -> bool {
-    let (Some((axis_a, half_a)), Some((axis_b, half_b))) = (tangent_cone(a), tangent_cone(b))
-    else {
+fn distance_is_convex(pairs: &Subdivision, node: &Node) -> bool {
+    let (a, b) = (pairs.points(0), pairs.points(1));
+    let rounding = POINT_ROUNDING
+        * largest_coordinate(&bounding_box(a)).max(largest_coordinate(&bounding_box(b)));
+    let bounds = |k| motion_bounds(pairs.points(k), pairs.net(k, node), rounding);
+    let (Some(a_motion), Some(b_motion)) = (bounds(0), bounds(1)) else {
         return false;
     };
+    let (axis_a, axis_b) = (a_motion.axis, b_motion.axis);
     let between = norm(cross(axis_a, axis_b)).atan2(dot(axis_a, axis_b).abs());
-    let gap = between - half_a - half_b;
+    let gap = between - a_motion.half - b_motion.half;
     if gap <= 0.0 {
         return false;
     }
-    // The least and greatest speed, and the greatest second derivative.
-    let bounds = |points: &[[f64; 3]], axis: [f64; 3]| {
-        let degree = (points.len() - 1) as f64;
-        let differences = points.windows(2).map(|w| sub(w[1], w[0]));
-        let least = differences
-            .clone()
-            .map(|d| dot(d, axis))
-            .fold(f64::INFINITY, f64::min);
-        let greatest = differences.map(norm).fold(0.0, f64::max);
-        let bend = points
-            .windows(3)
-            .map(|w| norm(sub(sub(w[2], w[1]), sub(w[1], w[0]))))
-            .fold(0.0, f64::max);
-        (
-            degree * least,
-            degree * greatest,
-            degree * (degree - 1.0) * bend,
-        )
-    };
-    let (least_a, greatest_a, bend_a) = bounds(a, axis_a);
-    let (least_b, greatest_b, bend_b) = bounds(b, axis_b);
     let farthest = a
         .iter()
         .flat_map(|p| b.iter().map(move |q| norm(sub(*p, *q))))
-        .fold(0.0, f64::max);
-    let sine = gap.min(std::f64::consts::FRAC_PI_2).sin();
-    let eigenvalue =
-        (least_a * least_b * sine).powi(2) / (greatest_a * greatest_a + greatest_b * greatest_b);
-    eigenvalue > farthest * bend_a.max(bend_b)
+        .fold(0.0, f64::max)
+        + 2.0 * rounding;
+    let eigenvalue = (a_motion.least * b_motion.least * gap.sin()).powi(2)
+        / (a_motion.greatest.powi(2) + b_motion.greatest.powi(2));
+    eigenvalue > farthest * a_motion.bend.max(b_motion.bend)
+}
+
+struct MotionBounds {
+    axis: [f64; 3],
+    half: f64,
+    least: f64,
+    greatest: f64,
+    bend: f64,
+}
+
+/// Speed, direction and acceleration over the local unit interval.
+/// For a rational quadratic with weights w and edges d, the derivative
+/// is a quadratic with poles 2 w0 w1 d0, w0 w2 (d0+d1), 2 w1 w2 d1
+/// divided by W². The same cone contains it. With r = max(w)/min(w)
+/// the speed bounds widen by r². Differentiating the numerator adds
+/// at most 4 r (r-1) max|d| to the scaled polynomial bend, and the
+/// denominator adds 2 |W'/W| times the speed, |W'/W| <= 2 (r-1).
+fn motion_bounds(points: &[[f64; 3]], net: &[f64], rounding: f64) -> Option<MotionBounds> {
+    let (axis, half) = tangent_cone(points)?;
+    let degree = (points.len() - 1) as f64;
+    let differences = points.windows(2).map(|w| sub(w[1], w[0]));
+    let projection = differences
+        .clone()
+        .map(|d| dot(d, axis))
+        .fold(f64::INFINITY, f64::min);
+    let error = 2.0 * rounding;
+    if projection <= error {
+        return None;
+    }
+    let longest = differences.map(norm).fold(0.0, f64::max) + error;
+    let bend = points
+        .windows(3)
+        .map(|w| norm(sub(sub(w[2], w[1]), sub(w[1], w[0]))))
+        .fold(0.0, f64::max)
+        + 2.0 * error;
+    let weights = net.as_chunks::<4>().0.iter().map(|p| p[3]);
+    let low = weights.clone().fold(f64::INFINITY, f64::min);
+    let high = weights.fold(0.0, f64::max);
+    if low <= 0.0 || (low != high && points.len() != 3) {
+        return None;
+    }
+    let ratio = high / low;
+    let scale = ratio * ratio;
+    let greatest = degree * longest * scale;
+    Some(MotionBounds {
+        axis,
+        half: half + (error / projection).asin(),
+        least: degree * (projection - error) / scale,
+        greatest,
+        bend: degree * (degree - 1.0) * bend * scale
+            + 4.0 * (ratio - 1.0) * (ratio * longest + greatest),
+    })
 }
 
 /// The parameters in `ranges` where the curves `a` and `b` come nearest,

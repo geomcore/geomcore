@@ -313,15 +313,21 @@ pub(crate) fn curves_meet_at_most_once(a: &[[f64; 3]], b: &[[f64; 3]]) -> bool {
 /// difference turns away from it.
 pub(crate) fn tangent_cone(points: &[[f64; 3]]) -> Option<([f64; 3], f64)> {
     let axis = unit(sub(points[points.len() - 1], points[0]))?;
-    let mut half = 0.0f64;
-    for d in points.windows(2).filter_map(|w| unit(sub(w[1], w[0]))) {
-        let cos = dot(d, axis);
-        if cos <= 0.0 {
+    // The edge length cancels in the tangent of the angle. Take the
+    // inverse tangent only once, for the widest edge.
+    let mut widest = 0.0f64;
+    for w in points.windows(2) {
+        let d = sub(w[1], w[0]);
+        if d == [0.0; 3] {
+            continue;
+        }
+        let along = dot(d, axis);
+        if along <= 0.0 {
             return None;
         }
-        half = half.max(norm(cross(d, axis)).atan2(cos));
+        widest = widest.max(norm(cross(d, axis)) / along);
     }
-    Some((axis, half))
+    Some((axis, widest.atan()))
 }
 
 /// The sign of `(x - y) . d` over every `x` in the convex hull of

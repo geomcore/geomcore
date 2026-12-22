@@ -24,3 +24,12 @@ A curve–surface hit found by the numeric search follows the same rule, with th
 ## Amendment: a conic lying close to a quadric (#516)
 
 A circle or an ellipse lying within a few tolerances of a sphere, a cylinder or a cone is read by its stretches within the tolerance (#497). Each such stretch is one contact by this rule: the conic stays within `tol.confusion` of the surface from one end to the other. It used to report every crossing in the stretch, so crossings 0.7 confusions apart with the conic within confusion between them came back as two hits. The contact is now one hit, at the crossing nearest the stretch's middle, else where the conic comes nearest; its multiplicity is 1 when the conic crosses the surface an odd number of times along the stretch, and 2 otherwise. This is also what the substituted equation's roots give, where two roots joined through a point within the tolerance merge into one double root. On a trimmed curve the stretches are clipped to the range first: two pieces of one stretch joined only outside the range are two contacts.
+
+## Amendment for proven spline overlaps (#554)
+
+Two polynomial splines can have a complete overlap. On each common span,
+the control polygon of their difference bounds the distance at corresponding
+parameters, including when one curve runs backwards. The bound must hold
+over the full shared range. The subdivision search must also settle every
+pair of pieces, including any crossings away from the overlap. A stretch
+inferred from samples alone still leaves the result incomplete.
