@@ -29,7 +29,19 @@ A circle or an ellipse lying within a few tolerances of a sphere, a cylinder or 
 
 Two polynomial splines can have a complete overlap. On each common span,
 the control polygon of their difference bounds the distance at corresponding
-parameters, including when one curve runs backwards. The bound must hold
-over the full shared range. The subdivision search must also settle every
+parameters, including when one curve runs backwards. When that bound fails, a nearby parameter
+can still bring the curves within tolerance. Write the second parameter
+in the first curve's coordinates as `v = u + h`. The difference then
+equals the difference at `u` plus `h` times the average second velocity
+between `u` and `v`. The derivative control polygons bound this velocity.
+
+Inside a band about `u = v`, a continuous choice of shifts within
+tolerance proves an overlap if the squared distance at each fixed `u`
+has connected sublevel sets there. We require a proved gap between runs.
+Transition intervals may be omitted from the reported ends only after
+ruling out a separate distance minimum, including minima at trim ends.
+If the band edges might hold contacts, the ordinary search takes over.
+
+The subdivision search must also settle every
 pair of pieces, including any crossings away from the overlap. A stretch
 inferred from samples alone still leaves the result incomplete.

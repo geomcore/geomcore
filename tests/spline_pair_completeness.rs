@@ -344,15 +344,21 @@ fn test_moved_bspline_keeps_both_separated_approaches() {
         (25.893074908949213, 45.60406488737795),
         (26.031848091909687, 46.30145254541562),
     ]);
-    let result = first.intersect(&second, tolerance(1e-7));
-    for (lo, hi) in [(0.19, 0.51), (0.74, 0.84)] {
-        assert!(
-            result
-                .hits()
-                .iter()
-                .any(|hit| (lo..hi).contains(&hit.first_parameter)),
-            "{result:?}"
-        );
+    for (a, b) in [(&first, &second), (&second, &first)] {
+        let result = a.intersect(b, tolerance(1e-7));
+        assert!(result.is_complete(), "{result:?}");
+        assert!(result.hits().is_empty());
+        let [left, right] = result.overlaps() else {
+            panic!("{result:?}")
+        };
+        for (o, lo, hi) in [(left, 0.18766, 0.51129), (right, 0.74035, 0.83799)] {
+            for (start, end) in [o.first_range, o.second_range] {
+                assert!(
+                    (start - lo).abs() < 1e-4 && (end - hi).abs() < 1e-4,
+                    "{result:?}"
+                );
+            }
+        }
     }
 }
 
@@ -385,5 +391,33 @@ fn test_matching_ends_do_not_prove_an_overlap_through_the_middle() {
             .iter()
             .all(|o| o.first_range.1 < 0.5 || o.first_range.0 > 0.5),
         "{apart:?}"
+    );
+}
+
+#[test]
+fn test_a_tangential_shift_can_hide_an_overlap_from_the_pole_distance() {
+    let tol = tolerance(1e-7);
+    let line = |dx: f64, dy: f64| {
+        trimmed(
+            BezierCurve2D::new(2, points(&[(1. + dx, dy), (0.5 + dx, dy), (dx, dy)])).unwrap(),
+            (0.1, 0.9),
+        )
+    };
+    let first = trimmed(
+        BezierCurve2D::new(2, points(&[(0., 0.), (0.5, 0.), (1., 0.)])).unwrap(),
+        (0., 1.),
+    );
+    let shifted = first.intersect(&line(4e-7, 0.8e-7), tol);
+    assert!(shifted.is_complete(), "{shifted:?}");
+    let [run] = shifted.overlaps() else {
+        panic!("{shifted:?}")
+    };
+    assert!(!run.same_direction);
+    assert!((run.first_range.0 - 0.1000004).abs() < tol.confusion);
+    assert!((run.first_range.1 - 0.9000004).abs() < tol.confusion);
+    let clear = first.intersect(&line(4e-7, 1.1e-7), tol);
+    assert!(
+        clear.is_complete() && clear.overlaps().is_empty() && clear.hits().is_empty(),
+        "{clear:?}"
     );
 }

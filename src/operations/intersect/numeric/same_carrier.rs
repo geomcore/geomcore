@@ -12,6 +12,11 @@
 //! the curves differ by `sum B_i(x) (p_i - q_i)`, a convex combination of
 //! the differences of the control points, so by at most the deviation.
 //!
+//! If corresponding parameters fail this test, the shifted search
+//! can still prove individual runs in a band around the diagonal.
+//! The hull search then uses the width of that band in place of the
+//! shared range length to decide which pairs have been covered.
+//!
 //! The overlap alone does not make the result complete: the curve may
 //! pass near itself away from the overlap, as across a loop. The
 //! Bézier-hull search runs on the pair as usual, with one more way to
@@ -20,6 +25,8 @@
 //! that way are settled as in any other search: apart, or holding one
 //! crossing the search finds. Should a pair stay unsettled, the
 //! shortcut is dropped and the pair goes through the ordinary search.
+
+mod shifted;
 
 use crate::Tolerance;
 use crate::geometry::curves::{BSplineCurve, ParametricCurve};
@@ -57,10 +64,18 @@ where
     if !completeness.is_complete() {
         return None;
     }
-    let overlap = carrier.overlap();
+    let overlaps = carrier
+        .runs
+        .clone()
+        .unwrap_or_else(|| vec![carrier.overlap()]);
     let on_the_overlap = |first: f64, second: f64| {
         let within = |x: f64, (low, high): (f64, f64)| (low..=high).contains(&x);
-        within(first, overlap.first_range) || within(second, overlap.second_range)
+        if carrier.runs.is_some() {
+            return (first - carrier.on_first((second, second)).0).abs() <= carrier.band();
+        }
+        overlaps.iter().any(|overlap| {
+            within(first, overlap.first_range) || within(second, overlap.second_range)
+        })
     };
     let hits = hits_at_minima(a, b, found, tol)
         .into_iter()
@@ -68,7 +83,7 @@ where
         .collect();
     Some(CurveCurveIntersection::numeric(
         hits,
-        vec![overlap],
+        overlaps,
         Completeness::Complete,
     ))
 }
@@ -91,13 +106,16 @@ pub(crate) struct SameCarrier<'a> {
     second_range: (f64, f64),
     /// How near two points must come to meet: `tol.confusion`.
     confusion: f64,
+    /// None for a full shared stretch. An empty list proves separation
+    /// in the band, still leaving the rest to the hull search.
+    runs: Option<Vec<CurveCurveOverlap>>,
 }
 
 impl<'a> SameCarrier<'a> {
     /// `a` and `b` when they are polynomial B-splines (or trimmed ones) of
     /// one degree, neither periodic, whose Bézier pieces over the knot
-    /// spans match one for one, in the same order or reversed, within
-    /// `tol.confusion` over their shared stretch; else `None`.
+    /// spans match one for one, in the same order or reversed, and
+    /// their shared stretch is settled, possibly in separate runs.
     ///
     /// The first control points are compared before the rest: two curves
     /// that do not trace one curve are told apart there at once.
@@ -131,7 +149,9 @@ impl<'a> SameCarrier<'a> {
         let start = &pieces_first.piece(0)[0];
         // Screen unrelated pairs before inspecting their spans. The full
         // pole distance bounds the motion test even outside the trims.
-        let limit = 2.0 * tol.confusion;
+        // A cost gate only. Even small tangential shifts can move
+        // individual poles by several times the contact tolerance.
+        let limit = 32.0 * tol.confusion;
         if apart(start, matched(false, 0, 0)) > limit && apart(start, matched(true, 0, 0)) > limit {
             return None;
         }
@@ -148,12 +168,14 @@ impl<'a> SameCarrier<'a> {
                 overlap: a.bounds(),
                 second_range: b.bounds(),
                 confusion: tol.confusion,
+                runs: None,
             };
             let (low, high) = carrier.on_first(carrier.second_range);
             carrier.overlap = (carrier.overlap.0.max(low), carrier.overlap.1.min(high));
             if carrier.overlap.0 >= carrier.overlap.1 || allowed <= 0.0 {
                 return None;
             }
+            let mut shifted = false;
             for (span, knots) in first.knots().windows(2).enumerate() {
                 let piece = pieces_first.piece(span);
                 let difference = |(i, x): (usize, &[f64; 4])| {
@@ -169,7 +191,7 @@ impl<'a> SameCarrier<'a> {
                     return None;
                 }
                 carrier.deviation = carrier.deviation.max(deviation + rounding);
-                if deviation <= allowed {
+                if shifted || deviation <= allowed {
                     continue;
                 }
                 let low = carrier.overlap.0.max(knots[0]);
@@ -179,9 +201,12 @@ impl<'a> SameCarrier<'a> {
                     let mut delta: Vec<_> = piece.iter().enumerate().map(difference).collect();
                     restrict(&mut delta, local(low), local(high));
                     if !within_confusion(&delta, allowed, 8) {
-                        return None;
+                        shifted = true;
                     }
                 }
+            }
+            if shifted {
+                carrier.runs = Some(carrier.shifted_runs(a.bounds())?);
             }
             Some(carrier)
         };
@@ -303,8 +328,12 @@ impl<'a> SameCarrier<'a> {
         } else {
             0.0
         };
-        speed * (self.overlap.1 - self.overlap.0 - gap)
-            > self.confusion + self.deviation + gap_chord
+        let length = if self.runs.is_some() {
+            self.band()
+        } else {
+            self.overlap.1 - self.overlap.0
+        };
+        speed * (length - gap) > self.confusion + self.deviation + gap_chord
     }
 }
 
