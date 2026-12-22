@@ -9,6 +9,8 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+## [0.55.1] - 2026-12-22
+
 ### Fixed
 
 - A cone and a torus that come within tolerance at an isolated point
@@ -4772,7 +4774,8 @@ Behaviour, in Rust and Python alike:
 - Golden-fixture validation of all numeric results at 1e-7 tolerance, and
   criterion throughput benchmarks (`docs/benchmarks.md`).
 
-[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.55.0...HEAD
+[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.55.1...HEAD
+[0.55.1]: https://github.com/geomcore/geomcore/compare/v0.55.0...v0.55.1
 [0.55.0]: https://github.com/geomcore/geomcore/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/geomcore/geomcore/compare/v0.53.0...v0.54.0
 [0.53.0]: https://github.com/geomcore/geomcore/compare/v0.52.0...v0.53.0
