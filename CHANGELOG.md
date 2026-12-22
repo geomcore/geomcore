@@ -9,6 +9,20 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+### Fixed
+
+- Bézier and B-spline pairs can now report a complete overlap when
+  corresponding points stay within tolerance over the shared range.
+  For slightly moved copies, the search also checks nearby parameters
+  and can report several disjoint overlaps, including on reversed
+  curves (#554). It still checks for crossings elsewhere.
+  When subdivision runs out of budget,
+  a search on each knot span recovers contacts a uniform grid can miss.
+  Those results remain incomplete.
+- Range-end contacts between splines and other curves, including
+  circles, ellipses and hyperbolas, can now be complete when the
+  squared distance is provably convex over the remaining pieces (#554).
+
 ## [0.55.1] - 2026-12-22
 
 ### Fixed

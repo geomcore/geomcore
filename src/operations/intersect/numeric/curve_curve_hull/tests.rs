@@ -618,7 +618,7 @@ fn test_exhausted_budget_leaves_the_pending_pairs() {
         let (a, b) = crossing(&mut rng, k % 2 == 1, 3.0);
         let (da, db) = (curve_domain(&a), curve_domain(&b));
         let all = search(&a, &b);
-        let (candidates, completeness) = search_candidates(&a, da, &b, db, TOL, 0);
+        let (candidates, completeness) = search_candidates(&a, da, &b, db, TOL, 0, None);
         let found = hits_at_minima(&a, &b, candidates, TOL);
         let regions = exhausted(&completeness);
         count += usize::from(!regions.is_empty());

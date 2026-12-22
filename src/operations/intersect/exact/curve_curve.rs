@@ -651,10 +651,12 @@ impl IntersectExact<Circle> for Circle {
 /// plane and turning its normal onto the host's moves it by at most the
 /// confusion tolerance.
 fn lies_in_plane_of(circle: &Circle, host: &Circle, tol: Tolerance) -> bool {
-    circle
-        .normal()
-        .is_parallel(host.normal(), tol.angular_for_extent(circle.radius()))
-        && Plane::from_frame(host.frame()).contains(circle.center(), tol)
+    // Parallelism ignores the sign of either axis. Taking the frame
+    // axes directly avoids computing both circles' handedness.
+    circle.frame().z_direction().is_parallel(
+        host.frame().z_direction(),
+        tol.angular_for_extent(circle.radius()),
+    ) && Plane::from_frame(host.frame()).contains(circle.center(), tol)
 }
 
 impl IntersectExact<Circle2D> for Circle2D {

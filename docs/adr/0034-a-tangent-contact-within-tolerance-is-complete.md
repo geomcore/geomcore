@@ -24,3 +24,24 @@ A curve–surface hit found by the numeric search follows the same rule, with th
 ## Amendment: a conic lying close to a quadric (#516)
 
 A circle or an ellipse lying within a few tolerances of a sphere, a cylinder or a cone is read by its stretches within the tolerance (#497). Each such stretch is one contact by this rule: the conic stays within `tol.confusion` of the surface from one end to the other. It used to report every crossing in the stretch, so crossings 0.7 confusions apart with the conic within confusion between them came back as two hits. The contact is now one hit, at the crossing nearest the stretch's middle, else where the conic comes nearest; its multiplicity is 1 when the conic crosses the surface an odd number of times along the stretch, and 2 otherwise. This is also what the substituted equation's roots give, where two roots joined through a point within the tolerance merge into one double root. On a trimmed curve the stretches are clipped to the range first: two pieces of one stretch joined only outside the range are two contacts.
+
+## Amendment for proven spline overlaps (#554)
+
+Two polynomial splines can have a complete overlap. On each common span,
+the control polygon of their difference bounds the distance at corresponding
+parameters, including when one curve runs backwards. When that bound fails, a nearby parameter
+can still bring the curves within tolerance. Write the second parameter
+in the first curve's coordinates as `v = u + h`. The difference then
+equals the difference at `u` plus `h` times the average second velocity
+between `u` and `v`. The derivative control polygons bound this velocity.
+
+Inside a band about `u = v`, a continuous choice of shifts within
+tolerance proves an overlap if the squared distance at each fixed `u`
+has connected sublevel sets there. We require a proved gap between runs.
+Transition intervals may be omitted from the reported ends only after
+ruling out a separate distance minimum, including minima at trim ends.
+If the band edges might hold contacts, the ordinary search takes over.
+
+The subdivision search must also settle every
+pair of pieces, including any crossings away from the overlap. A stretch
+inferred from samples alone still leaves the result incomplete.
