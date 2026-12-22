@@ -11,6 +11,10 @@ the Python distribution are versioned in lockstep.
 
 ### Fixed
 
+- A cone and a torus that come within tolerance at an isolated point
+  away from a closed intersection loop now keep the original loop and
+  report the point separately. Moving the cone to close the gap could
+  create a spurious second loop and force a sampled result (#555).
 - `curve_3d_to_uv_within` maps an iso line into a B-spline surface's
   collapsed pole at every deviation (#553): the reach within which an end
   of the curve is read on a singular point grew with the asked deviation

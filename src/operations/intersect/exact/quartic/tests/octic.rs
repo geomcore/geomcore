@@ -598,3 +598,80 @@ fn test_a_horn_torus_off_the_others_axis_is_not_read_in_closed_form() {
         TorusTorusIntersection::NotAnalytic
     );
 }
+
+#[test]
+fn test_a_near_contact_outside_the_cone_keeps_the_torus_loop() {
+    let cone = Cone::from_frame(
+        Frame::from_axes(
+            Point::new(
+                -0.11025723068791024,
+                0.242628636515349,
+                -0.08911219988075893,
+            ),
+            Vector::new(0.38179461502661605, 0.9081309872860178, 0.17184580840858654),
+            Vector::new(
+                0.17529755783272788,
+                0.11140522404667251,
+                -0.9781920272998509,
+            ),
+            Vector::new(
+                -0.907471012294365,
+                0.40359259902286776,
+                -0.11665922963660974,
+            ),
+        )
+        .unwrap(),
+        0.9079020094853771,
+        0.0,
+    )
+    .unwrap();
+    let torus = Torus::from_frame(
+        Frame::from_axes(
+            Point::new(
+                -0.10461792558012467,
+                0.26321482290096876,
+                -0.07252020643933628,
+            ),
+            Vector::new(
+                0.30836472752717825,
+                -0.7749043907940427,
+                -0.5517557248866591,
+            ),
+            Vector::new(
+                -0.06746838175223359,
+                -0.5963763926793814,
+                0.7998644983486035,
+            ),
+            Vector::new(
+                -0.9488726006587102,
+                -0.20942393221129676,
+                -0.2361829890917934,
+            ),
+        )
+        .unwrap(),
+        0.01822692280978045,
+        0.01373374473310072,
+    )
+    .unwrap();
+
+    let tol = Tolerance {
+        confusion: 1e-9,
+        ..Tolerance::DEFAULT
+    };
+    let result = cone.intersect(&torus, tol);
+    assert!(result.is_complete());
+    assert_eq!(result.curves().len(), 1);
+    assert_eq!(result.contact_points().len(), 1);
+    let branch = &result.curves()[0];
+    let (low, high) = branch.parameter_range;
+    assert!(
+        branch
+            .curve
+            .point_at(low)
+            .distance(branch.curve.point_at(high))
+            < tol.confusion
+    );
+    assert!(branch.deviation <= tol.confusion);
+    let contact = result.contact_points()[0];
+    assert!(off(&cone, contact) <= tol.confusion && off(&torus, contact) <= tol.confusion);
+}
