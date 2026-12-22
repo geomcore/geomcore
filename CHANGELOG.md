@@ -9,8 +9,14 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+## [0.55.1] - 2026-12-22
+
 ### Fixed
 
+- A cone and a torus that come within tolerance at an isolated point
+  away from a closed intersection loop now keep the original loop and
+  report the point separately. Moving the cone to close the gap could
+  create a spurious second loop and force a sampled result (#555).
 - `curve_3d_to_uv_within` maps an iso line into a B-spline surface's
   collapsed pole at every deviation (#553): the reach within which an end
   of the curve is read on a singular point grew with the asked deviation
@@ -4768,7 +4774,8 @@ Behaviour, in Rust and Python alike:
 - Golden-fixture validation of all numeric results at 1e-7 tolerance, and
   criterion throughput benchmarks (`docs/benchmarks.md`).
 
-[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.55.0...HEAD
+[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.55.1...HEAD
+[0.55.1]: https://github.com/geomcore/geomcore/compare/v0.55.0...v0.55.1
 [0.55.0]: https://github.com/geomcore/geomcore/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/geomcore/geomcore/compare/v0.53.0...v0.54.0
 [0.53.0]: https://github.com/geomcore/geomcore/compare/v0.52.0...v0.53.0

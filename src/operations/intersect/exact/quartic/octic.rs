@@ -830,7 +830,12 @@ fn torus_against(torus: &Torus, mut surface: OtherSurface, tol: Tolerance) -> Op
                 return None;
             }
             let mut touching = contacts(torus, &tubes, &surface, &equation, within, tol)?;
-            if let Some(snapped) = touching_exactly(&tubes, &surface, &touching, tol) {
+            // An isolated near-contact on the separated side has no local
+            // branches to join. Moving the whole surface can create a tiny
+            // loop there and displace an unrelated loop (#555).
+            if touching.iter().any(|&at| passes_through(&equation, at))
+                && let Some(snapped) = touching_exactly(&tubes, &surface, &touching, tol)
+            {
                 surface = snapped?;
                 equation = self::equation(&tubes, &surface);
                 touching = contacts(torus, &tubes, &surface, &equation, within, tol)?;
