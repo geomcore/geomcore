@@ -9,6 +9,8 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+## [0.55.2] - 2026-12-22
+
 ### Fixed
 
 - Bézier and B-spline pairs can now report a complete overlap when
@@ -4788,7 +4790,8 @@ Behaviour, in Rust and Python alike:
 - Golden-fixture validation of all numeric results at 1e-7 tolerance, and
   criterion throughput benchmarks (`docs/benchmarks.md`).
 
-[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.55.1...HEAD
+[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.55.2...HEAD
+[0.55.2]: https://github.com/geomcore/geomcore/compare/v0.55.1...v0.55.2
 [0.55.1]: https://github.com/geomcore/geomcore/compare/v0.55.0...v0.55.1
 [0.55.0]: https://github.com/geomcore/geomcore/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/geomcore/geomcore/compare/v0.53.0...v0.54.0

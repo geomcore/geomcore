@@ -98,7 +98,7 @@ incremental = false
 members = [".", "geomcore-py"]
 
 [workspace.package]
-version = "0.55.1"
+version = "0.55.2"
 
 [[bench]]
 name = "bspline_surface_projection"
