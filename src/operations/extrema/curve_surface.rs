@@ -17,9 +17,9 @@ use crate::operations::extrema::curve_curve::{
     closest_from, curve_size, flat_minimum, is_box_minimum,
 };
 use crate::operations::extrema::surface_search::{
-    Carried, Foot, Samples, above_rounding, closed_gap, foot, foot_at_parameters, holds_off_focus,
-    inside, merge_basins, one_basin, outer_window, pair_scale, probe_length, reference_parameters,
-    surface_domains, surface_size,
+    Carried, Foot, Samples, WarmStart, above_rounding, closed_gap, foot, foot_at_parameters,
+    holds_off_focus, inside, merge_basins, one_basin, outer_window, pair_scale, probe_length,
+    reference_parameters, start_towards, surface_domains, surface_size,
 };
 use crate::operations::extrema::{Extremum, parameters_apart};
 use crate::operations::intersect::{Completeness, CurveSurfaceRegion};
@@ -468,18 +468,28 @@ where
         let (nearest, distance) = curve_samples.nearest(point);
         (distance, nearest)
     });
-    let seeds = from_curve
+    let from_surface = from_surface
         .into_iter()
-        .map(|(on_curve, start)| (curve_samples.parameters[on_curve][0], start))
-        .chain(from_surface.into_iter().map(|(on_surface, on_curve)| {
-            (
-                curve_samples.parameters[on_curve][0],
-                surface_samples.parameters[on_surface],
-            )
-        }));
-    let found: Vec<CurveSurfaceExtremum> = seeds
-        .filter_map(|(t, start)| search.refine(t, start))
+        .map(|(on_surface, on_curve)| (on_curve, surface_samples.parameters[on_surface]));
+    let mut starts: Vec<(usize, [f64; 2])> = Vec::new();
+    for (on_curve, on_surface) in from_curve.into_iter().chain(from_surface) {
+        let towards = curve_samples.points[on_curve];
+        let on_surface = start_towards(surface, surface_domains, on_surface, towards);
+        if !starts.contains(&(on_curve, on_surface)) {
+            starts.push((on_curve, on_surface));
+        }
+    }
+    let mut found: Vec<CurveSurfaceExtremum> = starts
+        .into_iter()
+        .filter_map(|(on_curve, on_surface)| {
+            search.refine(curve_samples.parameters[on_curve][0], on_surface)
+        })
         .collect();
+    // Shapes that meet come no closer; for others the reference is one more
+    // start, already searched from for the representative of a minimum.
+    if found.iter().all(|e| e.distance > tol.confusion) {
+        found.extend(search.reached_from_reference());
+    }
     merge_basins(
         found,
         |p, q| search.same_basin(p, q),
@@ -563,11 +573,11 @@ impl<C: ParametricCurve, S: ParametricSurface> Search<'_, C, S> {
     /// The minimum reached from the seed `(t, start)`, when it is one over
     /// the parameter box.
     fn refine(&self, t: f64, start: [f64; 2]) -> Option<CurveSurfaceExtremum> {
-        let mut warm = start;
+        let mut warm = WarmStart::new(start);
         let t = newton_min_1d(
             |t| {
-                let (extremum, objective, ..) = self.local(t, warm);
-                warm = extremum.surface_parameter_array();
+                let (extremum, objective, ..) = self.local(t, warm.parameters);
+                warm.follow(extremum.distance, extremum.surface_parameter_array());
                 objective
             },
             t,
@@ -582,7 +592,13 @@ impl<C: ParametricCurve, S: ParametricSurface> Search<'_, C, S> {
         if !t.is_finite() {
             return None;
         }
-        let (extremum, (_, gradient, reduced), speed, found) = self.local(t, warm);
+        let (extremum, (_, gradient, reduced), speed, found) = self.local(t, warm.parameters);
+        if !extremum.distance.is_finite() {
+            return None;
+        }
+        if let Some(contact) = self.closed(&extremum) {
+            return Some(contact);
+        }
         let along_curve = is_box_minimum(
             [t, 0.0],
             [gradient, 0.0],
@@ -591,9 +607,6 @@ impl<C: ParametricCurve, S: ParametricSurface> Search<'_, C, S> {
             [self.curve_domain.bounds(), None],
             self.tol,
         );
-        let finite = extremum.surface_point.x.is_finite()
-            && extremum.surface_point.y.is_finite()
-            && extremum.surface_point.z.is_finite();
         let on_surface = found.is_minimum(self.surface, self.surface_domains, self.tol);
         let holds = !found.is_degenerate() || {
             let step = probe_length(self.tol, self.scale) / speed;
@@ -619,12 +632,13 @@ impl<C: ParametricCurve, S: ParametricSurface> Search<'_, C, S> {
                     self.tol,
                 )
         };
-        (finite && along_curve && on_surface && holds && at_seams())
-            .then(|| self.closed(&extremum).unwrap_or(extremum))
+        (along_curve && on_surface && holds && at_seams()).then_some(extremum)
     }
 
-    /// The crossing a minimum lies next to, when the gap between the curve
-    /// and the surface closes from it (see `closed_gap`).
+    /// The crossing the search stopped next to, when the gap between the
+    /// curve and the surface closes from there (see `closed_gap`). A
+    /// crossing is a minimum whatever the derivatives say where the search
+    /// stopped.
     fn closed(&self, e: &CurveSurfaceExtremum) -> Option<CurveSurfaceExtremum> {
         let (u, v) = e.surface_parameters;
         let [t, u, v] = closed_gap(

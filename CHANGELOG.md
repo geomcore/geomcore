@@ -9,6 +9,22 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+### Changed
+
+- The distance search between surfaces, or a curve and a surface, makes one
+  search from a sphere's pole or a cone's apex, where it made one per
+  sample of it (#609).
+
+### Fixed
+
+- `extrema` and `minimum_distance` between two faces, or a curve and a
+  face, could lose a minimum the search had started next to: a distance of
+  2.26 for two faces that meet, or `None`. The minimiser now takes the best
+  step inside the bounds of the parameters, where it cut the step at a
+  bound and crawled along it; it no longer mistakes the far end of a closed
+  shape for progress; and a contact it stops next to is always closed. It
+  also evaluates the shapes far fewer times (#609).
+
 ## [0.57.0] - 2026-12-24
 
 ### Changed

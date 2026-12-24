@@ -30,6 +30,24 @@ impl ParameterDomain {
         }
     }
 
+    /// The bounds a Newton minimisation from `start` is held to: those of
+    /// an interval, or three quarters of a period on either side of the
+    /// start. Where a parameter collapses (a sphere's pole, where the angle
+    /// around it does not move the point), the Newton step along it is
+    /// unbounded; held to its window, the parameter keeps its precision.
+    /// Every point of a periodic shape is within reach, and the
+    /// minimiser's longest step, half the window, is less than a period, so
+    /// that none lands on the point it left. A result held at the window's
+    /// edge is no minimum: the box test reads the domain's own bounds.
+    pub(crate) fn search_window(self, start: f64) -> Option<(f64, f64)> {
+        match self {
+            ParameterDomain::Periodic { period, .. } => {
+                Some((start - 0.75 * period, start + 0.75 * period))
+            }
+            ParameterDomain::Interval(..) => self.bounds(),
+        }
+    }
+
     pub(crate) fn is_periodic(self) -> bool {
         matches!(self, ParameterDomain::Periodic { .. })
     }

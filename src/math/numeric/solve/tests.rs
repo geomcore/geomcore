@@ -101,3 +101,53 @@ fn test_solve_3x3_verdict_does_not_depend_on_the_units_of_the_unknowns() {
         );
     }
 }
+
+/// A valley oblique to the parameters and falling ever faster towards the
+/// bound `x = 0`: the step along it is far longer than the box, and cutting
+/// it at the bound without correcting the other parameter goes uphill.
+#[test]
+fn test_newton_min_2d_follows_an_oblique_valley_to_a_bound() {
+    let mut evaluations = 0;
+    let [x, y] = newton_min_2d(
+        |x, y| {
+            evaluations += 1;
+            // Stiff across the valley `3x + y = 5`, slightly concave along it.
+            let (across, along) = (3.0 * x + y - 5.0, x - 3.0 * y - 4.0);
+            let k = -1e-3;
+            (
+                0.5 * across * across + 0.5 * k * along * along,
+                [3.0 * across + k * along, across - 3.0 * k * along],
+                [[9.0 + k, 3.0 - 3.0 * k], [3.0 - 3.0 * k, 1.0 + 9.0 * k]],
+            )
+        },
+        [0.9, 2.3],
+        [Some((0.0, 1.0)), None],
+        1e-14,
+        100,
+    );
+    // On `x = 0`, the derivative in `y` vanishes: (1 + 9k) y = 5 - 12k.
+    assert_eq!(x, 0.0);
+    assert!((y - (5.0 + 12e-3) / (1.0 - 9e-3)).abs() < 1e-12, "{y}");
+    assert!(evaluations <= 8, "{evaluations} evaluations");
+}
+
+/// A step from one end of a closed shape to the other lands on the point
+/// it left. The rounding of `f` there is no progress: from the end, where
+/// the shape is concave, the search goes on to the minimum.
+#[test]
+fn test_newton_min_1d_does_not_jump_to_the_other_end_of_a_closed_shape() {
+    let end = std::f64::consts::TAU;
+    let minimum = newton_min_1d(
+        |t| {
+            let phase = t - 1.2;
+            // The last digit of `f` favours the far end.
+            let f = 1.0 - phase.cos() - if t >= end { 1e-13 } else { 0.0 };
+            (f, phase.sin(), 1e-3 * phase.cos().min(0.0))
+        },
+        0.0,
+        Some((0.0, end)),
+        1e-14,
+        100,
+    );
+    assert!((minimum - 1.2).abs() < 1e-6, "{minimum}");
+}

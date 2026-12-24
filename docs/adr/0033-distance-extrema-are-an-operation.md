@@ -77,3 +77,16 @@ A whole curve against a piece of itself has a valley of zero distance along the 
 **The judge.** The 3D family takes every pair of the trimmed pieces and every sample against every piece, as the 2D family does now, and for a whole curve against its own piece compares the valley's two points as well. A new `valley-extrema` family takes curves along valleys of pieces of a cylinder, a plane and a sphere (a circle on the cylinder and in the plane, a coaxial circle inside the cylinder, an axis of the plane and a segment of it), and a cylinder and a sphere against pieces of themselves, and compares every point of every minimum. None has a known failure.
 
 A cylinder about the z axis against a piece of itself loses the minimum held on the two pieces' edges across the gap of the first after a translation by 1e7: the search does not reach it, before this change as after (#448). The tilted placement of the judge keeps it.
+
+## Amendment: the minimiser steps inside the box (#609)
+
+On random bounded faces with rounded coordinates, 41 of about 162,000 pairs came back farther than a coarse sampling finds, some with no minimum at all. Nearly all of them had a seed next to the minimum, which the search then lost.
+
+- **The Newton step is solved on the box.** A step past a bound was cut there and the other parameter kept its value for the full step. Along a valley oblique to the parameters, which is what two shapes about to meet form, that point is uphill, so the line search cut the step to almost nothing and the search crawled towards the bound for hundreds of evaluations without arriving. One parameter now goes to its bound and the other to its best value there (`step_to_a_side`). On the failing pairs the evaluations of a seed fell from 95 on average to 4.
+- **No step is longer than half the search window**, and the window of a periodic parameter is three quarters of a period on either side. A longer step could land on the point it left, a period away or at the other end of a closed shape, where the last digit of the distance decided whether it was taken; the search was then held at the edge.
+- **The projection starts from that of the closest pair read so far**, not from that of the last trial step, which may lie on another part of the surface.
+- **A contact is closed before the tests of a minimum.** A meeting point is a minimum whatever the derivatives say where the search stopped.
+- **The reference parameters are one more start** where the search found no contact. The search from there was already made to name the member of a valley to report, and a closer minimum it reached was thrown away. Shapes that meet come no closer, so they do not pay for it.
+- **A start on a collapsed point leaves it towards the other shape** (`start_towards`). Every sample of a sphere's pole is the same point, and each made its own search, from a parameter that has no gradient there; most gave up. They now start on the meridian that comes closest to the other shape, and equal starts are searched once: on a B-spline surface against whole spheres, an eighth of the evaluations.
+
+**Left as it is.** About one pair in 40,000 has no seed near its closest minimum, mostly two minima on the borders closer together than the samples. The search is a sampled one and says so; a denser grid would cost every pair more for these.
