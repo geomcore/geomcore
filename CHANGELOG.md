@@ -86,6 +86,14 @@ the Python distribution are versioned in lockstep.
 - So does a small sphere on a very wide cylinder or cone (#591).
 - `Discretization[i]` in Python reads one point, where it built them all
   (#592).
+- Two segments end to end, as a straight edge split at a vertex whose
+  coordinates were rounded, could lose the vertex they share, and the
+  answer said it was complete: 18% of random splits, in space and in the
+  plane. The two parameters of a crossing of nearly parallel lines in the
+  plane are of one point, as in space (#593).
+- The offset of a surface closed with a corner at its seam is open there:
+  its borders part, and the distance extrema crossed from one to the other
+  as if they met (#594).
 
 ## [0.56.0] - 2026-12-24
 

@@ -42,8 +42,9 @@ impl std::error::Error for OffsetSurfaceConstructionError {}
 /// unit normal, `S(u, v) + d N(u, v)`, `N` the direction of `Su × Sv`. A
 /// positive distance goes to the side the normal points to.
 ///
-/// The parameters, bounds, periods and closedness are the basis's. It is
-/// what [`offset`](crate::Offset::offset) returns for a B-spline, Bézier,
+/// The parameters, bounds and periods are the basis's. The offset is closed
+/// where the basis is, unless a corner at the seam parts the borders of
+/// the offset. It is what [`offset`](crate::Offset::offset) returns for a B-spline, Bézier,
 /// extrusion or revolution surface, whose offset is none of the crate's
 /// other surface types; an elementary surface offsets to an elementary
 /// surface instead. A file may still store the offset of an elementary
@@ -447,11 +448,11 @@ impl ParametricSurface for OffsetSurface {
     }
 
     fn is_u_closed(&self, tol: Tolerance) -> bool {
-        self.basis.is_u_closed(tol)
+        self.basis.is_u_closed(tol) && (self.u_period().is_some() || self.borders_meet(true, tol))
     }
 
     fn is_v_closed(&self, tol: Tolerance) -> bool {
-        self.basis.is_v_closed(tol)
+        self.basis.is_v_closed(tol) && (self.v_period().is_some() || self.borders_meet(false, tol))
     }
 
     /// One order below the basis's, as the normal takes a derivative.
@@ -524,7 +525,42 @@ const SEARCH_SAMPLES: usize = 17;
 /// The nearest grid points [`OffsetSurface::searched_foot`] refines.
 const SEARCH_SEEDS: usize = 4;
 
+/// The points of a seam where the borders of an offset are compared, away
+/// from its ends, where the basis may collapse to a pole.
+const SEAM_SAMPLES: usize = 9;
+
 impl OffsetSurface {
+    /// Whether the borders at the two ends of `u`, or of `v`, coincide,
+    /// where those of the basis do: its normals there are then the same,
+    /// or `distance` times their difference is within confusion.
+    fn borders_meet(&self, along_u: bool, tol: Tolerance) -> bool {
+        let (across, seam) = if along_u {
+            (self.u_bounds(), self.v_bounds())
+        } else {
+            (self.v_bounds(), self.u_bounds())
+        };
+        // An unbounded seam is a line of an extrusion, whose normal is the
+        // same all along it: any stretch tells.
+        let seam = match (seam.0.is_finite(), seam.1.is_finite()) {
+            (true, true) => seam,
+            (true, false) => (seam.0, seam.0 + 1.0),
+            (false, true) => (seam.1 - 1.0, seam.1),
+            (false, false) => (0.0, 1.0),
+        };
+        let at = |end: f64, along: f64| {
+            if along_u {
+                self.point_at(end, along)
+            } else {
+                self.point_at(along, end)
+            }
+        };
+        (0..SEAM_SAMPLES).all(|index| {
+            let fraction = (index as f64 + 0.5) / SEAM_SAMPLES as f64;
+            let along = seam.0 + (seam.1 - seam.0) * fraction;
+            at(across.0, along).distance(at(across.1, along)) <= tol.confusion
+        })
+    }
+
     /// The foot of `point` on the offset from parameters `(u, v)`, refined
     /// by Gauss-Newton steps on the offset itself, each kept only while
     /// it brings the foot nearer. The critical points are the basis's,

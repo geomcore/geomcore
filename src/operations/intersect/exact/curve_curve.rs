@@ -469,8 +469,9 @@ impl IntersectExact<Line2D> for Line2D {
 
     /// Intersects this line with another 2D line.
     ///
-    /// The 2x2 system solves both parameters at once; directions parallel
-    /// within `tol.angular` fall back to a coincidence check.
+    /// The crossing is solved along this line and its foot taken on the
+    /// other; directions parallel within `tol.angular` fall back to a
+    /// coincidence check.
     ///
     /// # Examples
     ///
@@ -501,8 +502,10 @@ impl IntersectExact<Line2D> for Line2D {
             };
         }
         let s = (w.x * d2.y - w.y * d2.x) / cross;
-        let t = (w.x * d1.y - w.y * d1.x) / cross;
-        LineLine2DIntersection::Point(s, self.point_at(s), t)
+        // The foot of the crossing on the other line, not solved on its
+        // own: on nearly parallel lines the two solutions drift apart.
+        let point = self.point_at(s);
+        LineLine2DIntersection::Point(s, point, other.parameter_of(point, tol))
     }
 }
 

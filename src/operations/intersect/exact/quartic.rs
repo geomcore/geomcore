@@ -1936,7 +1936,15 @@ fn apex_loop(squares: [LinearForm; 2], at: f64) -> Loops {
 /// `acos` would keep half the digits of an angle near `0` or `π`: a small
 /// sphere crosses a wide cylinder over a few millionths of a turn.
 fn angle_from_cosine_gaps(one_less: f64, one_more: f64) -> f64 {
-    2.0 * one_less.max(0.0).sqrt().atan2(one_more.max(0.0).sqrt())
+    let (one_less, one_more) = (one_less.max(0.0), one_more.max(0.0));
+    // The sine of half the angle, or of half its supplement: `asin` of the
+    // smaller of the two is well conditioned, at half the cost of `atan2`.
+    let angle_from = |gap: f64| 2.0 * (gap / (one_less + one_more)).sqrt().asin();
+    if one_less <= one_more {
+        angle_from(one_less)
+    } else {
+        PI - angle_from(one_more)
+    }
 }
 
 /// The loop over the generators from `t0 + from` to `t0 + to`, `ends`

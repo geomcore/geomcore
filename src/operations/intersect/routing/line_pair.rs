@@ -46,7 +46,8 @@ pub(super) fn lie_along<P: CurveTier>(
 
 /// Where two segments, at least one of them restricted, stay within
 /// `tol.confusion` of each other inside both ranges: one overlap over that
-/// stretch, a single hit when it is no longer than confusion, or nothing.
+/// stretch, a single hit when it is no longer than confusion or when only
+/// their ends come within confusion of each other, or nothing.
 ///
 /// The distance from the first line's point at `s` to the second line is
 /// `|offset + s across|`, `across` the first direction's part across the
@@ -116,10 +117,27 @@ where
     };
     let low = band.0.max(first_range.0).max(facing.0);
     let high = band.1.min(first_range.1).min(facing.1);
-    if !low.is_finite() || !high.is_finite() || low > high {
+    if !low.is_finite() || !high.is_finite() {
         return miss();
     }
     let foot = |s: f64| (foot_at_origin + s * cosine).clamp(second_range.0, second_range.1);
+    if low > high {
+        // End to end, or a gap apart: the ends that face each other, where
+        // a rounding alone may part the two sides of a shared vertex.
+        let s = (0.5 * (low + high)).clamp(first_range.0, first_range.1);
+        let (point, t) = (first.point_at(s), foot(s));
+        if !within_radius((point - second.point_at(t)).magnitude()) {
+            return miss();
+        }
+        let mut hits = CurveCurveHitList::new();
+        hits.push(GenericCurveCurveHit {
+            first_parameter: s,
+            point,
+            second_parameter: t,
+            multiplicity: 1,
+        });
+        return GenericCurveCurveIntersection::exact(hits, CurveCurveOverlapList::new());
+    }
     if high - low <= tol.confusion {
         // Lines have unit speed: the stretch is no longer than confusion.
         let s = if nearest.is_nan() {
