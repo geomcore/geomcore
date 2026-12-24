@@ -16,6 +16,8 @@ the Python distribution are versioned in lockstep.
   short beside a long box before entering it. Two rectangles crossing
   near a corner are the everyday case (#612).
 
+## [0.57.1] - 2026-12-24
+
 ### Changed
 
 - The distance search between surfaces, or a curve and a surface, makes one
@@ -4990,7 +4992,8 @@ Behaviour, in Rust and Python alike:
 - Golden-fixture validation of all numeric results at 1e-7 tolerance, and
   criterion throughput benchmarks (`docs/benchmarks.md`).
 
-[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.57.0...HEAD
+[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.57.1...HEAD
+[0.57.1]: https://github.com/geomcore/geomcore/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/geomcore/geomcore/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/geomcore/geomcore/compare/v0.55.2...v0.56.0
 [0.55.2]: https://github.com/geomcore/geomcore/compare/v0.55.1...v0.55.2
