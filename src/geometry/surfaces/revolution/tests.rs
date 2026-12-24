@@ -489,3 +489,11 @@ fn test_project_point_converges_to_the_closest_profile_point() {
         }
     }
 }
+
+#[test]
+fn test_a_point_a_hair_below_the_seam_is_on_it() {
+    let line = Line::new(Point::new(2.0, 0.0, 0.0), Vector::Z).unwrap();
+    let surface = RevolutionSurface::new(line.into(), z_axis()).unwrap();
+    let projection = surface.project_point(Point::new(3.0, -1e-17, 0.5), Tolerance::DEFAULT);
+    assert_eq!(projection.u, 0.0);
+}

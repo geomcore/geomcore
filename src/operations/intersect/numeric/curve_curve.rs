@@ -8,6 +8,7 @@ use crate::operations::extrema::CurveCurveExtremum;
 use crate::operations::extrema::curve_curve::{curve_curve_extrema, sampled_curve_curve_extrema};
 use crate::operations::intersect::numeric::curve_curve_hull::CurveCurveHits;
 use crate::operations::intersect::numeric::{overlap_runs, pairs_with_bspline, same_carrier};
+use crate::operations::intersect::one_contact;
 use crate::operations::intersect::results::sort_by_parameter;
 use crate::operations::intersect::{CurveCurveHit, CurveCurveIntersection};
 use crate::{Tolerance, Vector};
@@ -178,17 +179,8 @@ where
     distinct_contacts(a, b, hits, tol)
 }
 
-/// `hits` ordered by first-curve parameter, without those that are one
-/// contact with the hit kept before them (see [`same_contact`]), and on a
-/// closed first curve without a last hit that is one contact with the
-/// first, across the curve's seam. Of two hits that are one contact, the
-/// one where the curves come closer is kept, the earlier on a tie.
-///
-/// Only neighbours are compared. The roots of one contact are neighbours
-/// in first-curve parameter, and two hits far apart can pass the test by
-/// accident: the probes between them can land on other crossings, as at
-/// `x = 1, 2, 3` between the crossings at `x = 0` and `x = 4` of a curve
-/// meeting the other at each integer.
+/// `hits` ordered by first-curve parameter, one per contact (see
+/// [`one_contact::distinct_contacts`]).
 #[inline]
 pub(crate) fn distinct_contacts<A, B>(
     a: &A,
@@ -201,29 +193,15 @@ where
     B: ParametricCurve,
 {
     sort_by_parameter(&mut hits, |hit| hit.first_parameter);
-    let gap = |hit: &CurveCurveHit| hit.point.distance(b.point_at(hit.second_parameter));
-    let mut distinct: Vec<CurveCurveHit> = Vec::with_capacity(hits.len());
-    for hit in hits {
-        match distinct.last_mut() {
-            Some(kept) if same_contact(a, b, kept, &hit, tol) => {
-                if gap(&hit) < gap(kept) {
-                    *kept = hit;
-                }
-            }
-            _ => distinct.push(hit),
-        }
-    }
-    if let [first, .., last] = distinct.as_slice()
-        && a.is_closed(tol)
-        && same_contact(a, b, first, last, tol)
-    {
-        if gap(last) < gap(first) {
-            distinct.remove(0);
-        } else {
-            distinct.pop();
-        }
-    }
-    distinct
+    let parameters = |hit: &CurveCurveHit| (hit.first_parameter, hit.second_parameter);
+    one_contact::distinct_contacts(
+        hits,
+        || a.is_closed(tol),
+        |hit| hit.point,
+        |kept, hit| one_contact::curves_stay_together(a, b, parameters(kept), parameters(hit), tol),
+        |hit| hit.point.distance(b.point_at(hit.second_parameter)),
+        tol,
+    )
 }
 
 /// The multiplicity of a hit between `first` at `first_parameter` and
@@ -299,46 +277,6 @@ pub(crate) fn curvature_vector<C: ParametricCurve>(
     let acceleration = curve.derivative(parameter, 2);
     let unit_tangent = Direction::from_unit_vector(speed * (1.0 / speed.magnitude()));
     acceleration.component_perpendicular_to(unit_tangent) * (1.0 / speed.dot(speed))
-}
-
-/// Whether the hits `kept` and `hit` are one contact, so that only one of
-/// them is reported.
-///
-/// They are when they lie within `tol.confusion` of each other, or when
-/// the curves stay within `tol.confusion` of each other between their
-/// parameters: checked at the quarter, half and three-quarter points of
-/// the way from one hit to the other. The distance between two hits is
-/// not the test. At a near-tangent contact the two roots of a near-double
-/// root sit about `sqrt(tol.confusion)` apart, yet the curves stay within
-/// confusion over that stretch, so they are one contact. Across a
-/// transversal lens the curves part by the lens' own thickness, which
-/// exceeds confusion once the crossings are far enough apart to be two
-/// hits. A hit without parameters is never merged by the stretch.
-fn same_contact<A, B>(
-    a: &A,
-    b: &B,
-    kept: &CurveCurveHit,
-    hit: &CurveCurveHit,
-    tol: Tolerance,
-) -> bool
-where
-    A: ParametricCurve,
-    B: ParametricCurve,
-{
-    if kept.point.distance(hit.point) <= tol.confusion {
-        return true;
-    }
-    let (s0, t0, s1, t1) = (
-        kept.first_parameter,
-        kept.second_parameter,
-        hit.first_parameter,
-        hit.second_parameter,
-    );
-    [0.25, 0.5, 0.75].into_iter().all(|fraction| {
-        let s = s0 + (s1 - s0) * fraction;
-        let t = t0 + (t1 - t0) * fraction;
-        a.point_at(s).distance(b.point_at(t)) <= tol.confusion
-    })
 }
 
 #[cfg(test)]

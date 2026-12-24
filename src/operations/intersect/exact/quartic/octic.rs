@@ -454,12 +454,68 @@ struct Piece {
     first_branch: u32,
 }
 
-/// A branch of a [`Piece`]: its `v` at each end, and whether it turns back
-/// there, joining the next branch on a tube circle that grazes.
+/// A branch of a [`Piece`]: its `v` at each end, and how it turns back
+/// there where it does, joining the next branch on a tube circle that
+/// grazes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct BranchEnds {
     v: [f64; 2],
-    turning: [bool; 2],
+    turning: [Option<Tip>; 2],
+}
+
+/// How a branch turns back at its end `(u₀, v₀)`: to first order
+/// `v = v₀ + rate √|u − u₀|`, which holds to the rounding of the equation
+/// within `reach` of `u₀`. Nearer, the two points on the tube circle merge
+/// into a double root, read no better than the square root of that
+/// rounding: a loop a hair wide turns back within less.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Tip {
+    rate: f64,
+    reach: f64,
+}
+
+impl Tip {
+    /// The farthest a tip is read to first order, in angle.
+    const FARTHEST: f64 = 0.1;
+
+    /// The tip of `equation`'s curve at `(u, v)`, where its derivative along
+    /// `v` vanishes, `slope` the one along `u` and `bend` the second along
+    /// `v`; the branch of larger `v`. Its reach is where the next terms of
+    /// the equation, read on it, grow past its rounding.
+    fn new(equation: &Equation, [u, v]: [f64; 2], slope: f64, bend: f64) -> Tip {
+        let rate = (2.0 * (slope / bend).abs()).sqrt();
+        let (along_u, along_v) = (equation.derivative_u(), equation.derivative_v());
+        let (uu, uv, vv) = (
+            along_u.derivative_u(),
+            along_u.derivative_v(),
+            along_v.derivative_v(),
+        );
+        let vvv = vv.derivative_v();
+        let square = rate * rate;
+        // Each term's size where `|u − u₀|` is one, and its order in it.
+        let terms = [
+            (uv.value(u, v) * rate, 1.5),
+            (vvv.value(u, v) * square * rate / 6.0, 1.5),
+            (uu.value(u, v) / 2.0, 2.0),
+            (uv.derivative_v().value(u, v) * square / 2.0, 2.0),
+            (vvv.derivative_v().value(u, v) * square * square / 24.0, 2.0),
+            (uu.derivative_u().value(u, v) / 6.0, 3.0),
+        ];
+        let share = equation.rounding() / terms.len() as f64;
+        let reach = terms
+            .iter()
+            .map(|&(size, order)| (share / size.abs()).powf(1.0 / order))
+            .fold(Tip::FARTHEST, f64::min);
+        Tip { rate, reach }
+    }
+
+    /// The branch of smaller `v` at the same tip.
+    fn lower(self) -> Tip {
+        Tip {
+            rate: -self.rate,
+            ..self
+        }
+    }
 }
 
 /// A branch of a piece on a loop, run along `u` or back.
@@ -656,10 +712,10 @@ impl OcticCurve {
         // Where a branch turns back, `v` goes as the square root of the
         // distance in `u`: `u` then goes as the square of the parameter.
         let h = match ends.turning {
-            [true, true] => (0.5 * PI * s).sin().powi(2),
-            [true, false] => 1.0 - (0.5 * PI * s).cos(),
-            [false, true] => (0.5 * PI * s).sin(),
-            [false, false] => s,
+            [Some(_), Some(_)] => (0.5 * PI * s).sin().powi(2),
+            [Some(_), None] => 1.0 - (0.5 * PI * s).cos(),
+            [None, Some(_)] => (0.5 * PI * s).sin(),
+            [None, None] => s,
         };
         if h <= 0.0 {
             return [piece.u[0], ends.v[0]];
@@ -668,6 +724,14 @@ impl OcticCurve {
             return [piece.u[1], ends.v[1]];
         }
         let u = piece.u[0] + (piece.u[1] - piece.u[0]) * h;
+        for (end, from) in [(0, h), (1, 1.0 - h)] {
+            let from = from * (piece.u[1] - piece.u[0]);
+            if let Some(tip) = ends.turning[end]
+                && from <= tip.reach
+            {
+                return [u, ends.v[end] + tip.rate * from.sqrt()];
+            }
+        }
         let mut points = points_at(&self.equation, u, &self.alone);
         for crossing in &self.crossings {
             let [at_u, at_v] = crossing.angles;
@@ -792,6 +856,8 @@ struct Touching {
 struct Turn {
     angles: [f64; 2],
     opens_back: bool,
+    /// The branch of larger `v`.
+    tip: Tip,
 }
 
 /// The curve of a ring torus against `surface`, `None` where it is not
@@ -1223,6 +1289,7 @@ fn turns(equation: &Equation, touching: &[Touching]) -> Option<Vec<Turn>> {
             Some(Turn {
                 angles: [u, v],
                 opens_back: slope * bend > 0.0,
+                tip: Tip::new(equation, [u, v], slope, bend),
             })
         })
         .collect()
@@ -1235,9 +1302,9 @@ enum Slot {
     /// A branch runs through.
     Through,
     /// Two branches from smaller `u` join.
-    ClosesBack,
+    ClosesBack(Tip),
     /// Two branches to larger `u` start.
-    OpensAhead,
+    OpensAhead(Tip),
     /// Two branches cross where the surfaces touch.
     Crossing,
 }
@@ -1247,8 +1314,8 @@ impl Slot {
     fn counts(self) -> [usize; 2] {
         match self {
             Slot::Through => [1, 1],
-            Slot::ClosesBack => [2, 0],
-            Slot::OpensAhead => [0, 2],
+            Slot::ClosesBack(_) => [2, 0],
+            Slot::OpensAhead(_) => [0, 2],
             Slot::Crossing => [2, 2],
         }
     }
@@ -1274,9 +1341,9 @@ fn sweep(
         .iter()
         .map(|turn| {
             let slot = if turn.opens_back {
-                Slot::ClosesBack
+                Slot::ClosesBack(turn.tip)
             } else {
-                Slot::OpensAhead
+                Slot::OpensAhead(turn.tip)
             };
             (wrap_angle(turn.angles[0]), turn.angles[1], slot)
         })
@@ -1326,7 +1393,7 @@ fn sweep(
         branches.extend(std::iter::repeat_n(
             BranchEnds {
                 v: [0.0; 2],
-                turning: [false; 2],
+                turning: [None; 2],
             },
             usize::from(piece.count),
         ));
@@ -1374,7 +1441,7 @@ fn sweep(
         for (index, &(v, slot)) in slots.iter().enumerate() {
             let back_branch = first_of(0, index);
             let ahead_branch = first_of(1, index);
-            let mut end = |end: End, turning: bool| {
+            let mut end = |end: End, turning: Option<Tip>| {
                 let ends = &mut branches[pieces[end.0].first_branch as usize + end.1];
                 ends.v[end.2] = v;
                 ends.turning[end.2] = turning;
@@ -1386,27 +1453,27 @@ fn sweep(
             match slot {
                 Slot::Through => {
                     let (b, a) = (back_branch?, ahead_branch?);
-                    end((back, b, 1), false);
-                    end((ahead, a, 0), false);
+                    end((back, b, 1), None);
+                    end((ahead, a, 0), None);
                     join((back, b, 1), (ahead, a, 0));
                 }
-                Slot::ClosesBack => {
+                Slot::ClosesBack(tip) => {
                     let b = back_branch?;
-                    end((back, b, 1), true);
-                    end((back, b + 1, 1), true);
+                    end((back, b, 1), Some(tip.lower()));
+                    end((back, b + 1, 1), Some(tip));
                     join((back, b, 1), (back, b + 1, 1));
                 }
-                Slot::OpensAhead => {
+                Slot::OpensAhead(tip) => {
                     let a = ahead_branch?;
-                    end((ahead, a, 0), true);
-                    end((ahead, a + 1, 0), true);
+                    end((ahead, a, 0), Some(tip.lower()));
+                    end((ahead, a + 1, 0), Some(tip));
                     join((ahead, a, 0), (ahead, a + 1, 0));
                 }
                 Slot::Crossing => {
                     let (b, a) = (back_branch?, ahead_branch?);
                     for k in 0..2 {
-                        end((back, b + k, 1), false);
-                        end((ahead, a + k, 0), false);
+                        end((back, b + k, 1), None);
+                        end((ahead, a + k, 0), None);
                     }
                     // The lower branch from before runs on as the upper one.
                     join((back, b, 1), (ahead, a + 1, 0));

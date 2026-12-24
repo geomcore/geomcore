@@ -95,7 +95,7 @@ pub(super) fn route_restricted<A: SurfaceOperand, B: SurfaceOperand>(
     on_bases.restricted(|curves, contact_points, coincident| {
         *curves = std::mem::take(curves)
             .into_iter()
-            .flat_map(|piece| clipped(piece, sides, within, tol))
+            .flat_map(|piece| clipped(piece, sides, within, None, tol))
             .collect();
         for piece in curves.iter_mut() {
             with_meridian_uv_curves(piece, a, b, tol);
@@ -128,7 +128,8 @@ pub(super) fn route_restricted<A: SurfaceOperand, B: SurfaceOperand>(
 /// and reports their representative there: on a face across the seam of a
 /// periodic direction, shifted by a period. An overlap, a stretch of the
 /// curve on the basis, is cut as a curve of two surfaces is (see
-/// [`clipped`]) into its pieces inside the ranges.
+/// [`clipped`]) into its pieces inside the ranges, and a point where it only
+/// touches them, as a segment ending on an edge does, is a hit.
 pub(super) fn clip_to_face<C: CurveOperand, S: ParametricSurface + HasBoundingBox>(
     on_basis: CurveSurfaceIntersection,
     curve: &C,
@@ -155,6 +156,7 @@ pub(super) fn clip_to_face<C: CurveOperand, S: ParametricSurface + HasBoundingBo
         });
         let within = if unbounded { face.bounding_box() } else { None };
         let curve = curve.untrimmed_curve();
+        let mut touches = Vec::new();
         *overlaps = std::mem::take(overlaps)
             .into_iter()
             .flat_map(|overlap| {
@@ -166,13 +168,35 @@ pub(super) fn clip_to_face<C: CurveOperand, S: ParametricSurface + HasBoundingBo
                     deviation: 0.0,
                     parameter_range: overlap.curve_range,
                 };
-                clipped(stretch, [Some(side), None], within, tol)
+                clipped(stretch, [Some(side), None], within, Some(&mut touches), tol)
             })
             .map(|piece| CurveSurfaceOverlap {
                 curve_range: piece.parameter_range,
             })
             .collect();
         overlaps.sort_by(|a, b| a.curve_range.0.total_cmp(&b.curve_range.0));
+        if touches.is_empty() {
+            return;
+        }
+        for curve_parameter in touches {
+            let point = curve.point_at(curve_parameter);
+            let on_basis = side.basis.parameters_of(point, tol);
+            let Some(surface_parameters) = side.representative(on_basis, tol) else {
+                continue;
+            };
+            if hits
+                .iter()
+                .all(|hit| hit.point.distance(point) > tol.confusion)
+            {
+                hits.push(CurveSurfaceHit {
+                    curve_parameter,
+                    surface_parameters,
+                    point,
+                    multiplicity: 1,
+                });
+            }
+        }
+        hits.sort_by(|a, b| a.curve_parameter.total_cmp(&b.curve_parameter));
     })
 }
 
@@ -199,11 +223,15 @@ fn with_meridian_uv_curves(
     }
 }
 
-/// The pieces of `piece` inside the ranges of both sides.
+/// The pieces of `piece` inside the ranges of both sides, longer than
+/// confusion in space. The parameters where the curve only touches the
+/// ranges, by one point or by a piece shorter than that, are added to
+/// `touches` when the caller asks for them.
 fn clipped(
     piece: IntersectionCurve,
     sides: [Option<Restriction<'_>>; 2],
     within: Option<BoundingBox>,
+    touches: Option<&mut Vec<f64>>,
     tol: Tolerance,
 ) -> Vec<IntersectionCurve> {
     let Some(range) = bounded_range(&piece.curve, piece.parameter_range, within) else {
@@ -283,8 +311,28 @@ fn clipped(
         let last = kept.len() - 1;
         kept[last].1 = first.1 + period;
     }
+    kept.retain(|&interval| spatial_length(&piece.curve, interval) > tol.confusion);
+    if let Some(touches) = touches {
+        let apart = |one: f64, other: f64| {
+            piece
+                .curve
+                .point_at(one)
+                .distance(piece.curve.point_at(other))
+                > tol.confusion
+        };
+        for &cut in &cuts {
+            let on_a_piece = kept.iter().any(|&(start, end)| {
+                (start..=end).contains(&cut) || !apart(cut, start) || !apart(cut, end)
+            });
+            if !on_a_piece
+                && touches.iter().all(|&touch| apart(cut, touch))
+                && tests.iter().all(|test| test.holds(&piece.curve, cut, tol))
+            {
+                touches.push(cut);
+            }
+        }
+    }
     kept.into_iter()
-        .filter(|&interval| spatial_length(&piece.curve, interval) > tol.confusion)
         .map(|parameter_range| {
             let mut kept = IntersectionCurve {
                 parameter_range,

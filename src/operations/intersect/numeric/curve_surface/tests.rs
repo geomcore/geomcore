@@ -359,3 +359,83 @@ fn test_shallow_touch_is_a_touch_at_any_placement_and_size() {
         );
     }
 }
+
+#[test]
+fn test_one_contact_on_the_seam_of_a_closed_trimmed_curve_is_one_hit() {
+    // The circle crosses the sphere's equator twice, 1e-4 either side of
+    // its start, and the two stay within confusion between: one contact, on a circle
+    // with a period and on the same circle trimmed to a whole turn.
+    let tol = Tolerance::DEFAULT;
+    let circle = crate::Circle::new(Point::ORIGIN, Vector::Z, 1.0).unwrap();
+    let (first, last) = circle.bounds();
+    let trimmed = crate::TrimmedCurve::new(circle, first, last).unwrap();
+    let sphere = Sphere::new(Point::new(2.0 - 1e-8, 0.0, 0.0), 1.0).unwrap();
+    let whole = intersect_curve_surface(&circle, &sphere, tol);
+    assert_eq!(whole.hits().len(), 1, "{whole:?}");
+    let on_trimmed = intersect_curve_surface(&trimmed, &sphere, tol);
+    assert_eq!(on_trimmed.hits().len(), 1, "{on_trimmed:?}");
+}
+
+/// A cylinder of radius one about Z over a part of its turn and height,
+/// its formula going on past both.
+#[derive(Debug, Clone)]
+struct CylinderPart {
+    basis: crate::Cylinder,
+    u_bounds: (f64, f64),
+    v_bounds: (f64, f64),
+}
+
+impl ParametricSurface for CylinderPart {
+    fn point_at(&self, u: f64, v: f64) -> Point {
+        self.basis.point_at(u, v)
+    }
+    fn derivative(&self, u: f64, v: f64, du: u32, dv: u32) -> Vector {
+        self.basis.derivative(u, v, du, dv)
+    }
+    fn highest_derivative_order(&self) -> u32 {
+        self.basis.highest_derivative_order()
+    }
+    fn u_bounds(&self) -> (f64, f64) {
+        self.u_bounds
+    }
+    fn v_bounds(&self) -> (f64, f64) {
+        self.v_bounds
+    }
+    fn u_period(&self) -> Option<f64> {
+        None
+    }
+    fn v_period(&self) -> Option<f64> {
+        None
+    }
+    fn project_point(&self, point: Point, tol: Tolerance) -> crate::SurfaceProjection {
+        let mut foot = self.basis.project_point(point, tol);
+        if foot.u > std::f64::consts::PI {
+            foot.u -= std::f64::consts::TAU;
+        }
+        foot.u = foot.u.clamp(self.u_bounds.0, self.u_bounds.1);
+        foot.v = foot.v.clamp(self.v_bounds.0, self.v_bounds.1);
+        foot.distance = self.point_at(foot.u, foot.v).distance(point);
+        foot
+    }
+}
+
+#[test]
+fn test_a_bounded_surface_is_met_inside_its_bounds_only() {
+    // The line crosses the whole cylinder at the angles 0 and pi, the part
+    // at 0 only; a line above the part crosses none of it.
+    let tol = Tolerance::DEFAULT;
+    let part = CylinderPart {
+        basis: crate::Cylinder::new(Point::ORIGIN, Vector::Z, 1.0).unwrap(),
+        u_bounds: (-1.0, 1.0),
+        v_bounds: (0.0, 1.0),
+    };
+    let through = Line::new(Point::new(0.0, 0.0, 0.5), Vector::X).unwrap();
+    let result = intersect_curve_surface(&through, &part, tol);
+    let [hit] = result.hits() else {
+        panic!("expected one hit, got {result:?}");
+    };
+    assert!((hit.curve_parameter - 1.0).abs() < 1e-9, "{result:?}");
+    let above = Line::new(Point::new(0.0, 0.0, 1.5), Vector::X).unwrap();
+    let missed = intersect_curve_surface(&above, &part, tol);
+    assert!(missed.hits().is_empty(), "{missed:?}");
+}

@@ -98,3 +98,58 @@ fn test_the_bounding_box_holds_the_patch_only() {
         }
     }
 }
+
+#[test]
+fn test_a_patch_over_a_whole_turn_is_closed() {
+    let around = cylinder().trimmed((0.5, 0.5 + TAU), (0.0, 1.0)).unwrap();
+    assert!(around.is_u_closed(TOL) && !around.is_v_closed(TOL));
+    let half = cylinder().trimmed((0.0, PI), (0.0, 1.0)).unwrap();
+    assert!(!half.is_u_closed(TOL));
+}
+
+/// A tube of square section, a crease along each of its four edges:
+/// closed in `u` without a period.
+fn square_tube() -> BSplineSurface {
+    let corners = [
+        (1.0, 1.0),
+        (-1.0, 1.0),
+        (-1.0, -1.0),
+        (1.0, -1.0),
+        (1.0, 1.0),
+    ];
+    BSplineSurface::new(
+        1,
+        1,
+        corners
+            .iter()
+            .map(|&(x, y)| vec![Point::new(x, y, 0.0), Point::new(x, y, 2.0)])
+            .collect(),
+        vec![0.0, 1.0, 2.0, 3.0, 4.0],
+        vec![2, 1, 1, 1, 2],
+        vec![0.0, 1.0],
+        vec![2, 2],
+        false,
+        false,
+    )
+    .unwrap()
+}
+
+#[test]
+fn test_a_patch_of_a_closed_spline_is_closed_only_over_its_bounds() {
+    let tube = square_tube();
+    assert!(tube.is_u_closed(TOL) && !tube.is_u_periodic());
+    let whole = tube.clone().trimmed((0.0, 4.0), (0.0, 0.5)).unwrap();
+    assert!(whole.is_u_closed(TOL) && !whole.is_v_closed(TOL));
+    let part = tube.trimmed((0.0, 3.0), (0.0, 0.5)).unwrap();
+    assert!(!part.is_u_closed(TOL));
+}
+
+#[test]
+fn test_a_patch_that_avoids_a_crease_is_smooth() {
+    let face = square_tube().trimmed((1.0, 2.0), (0.0, 1.0)).unwrap();
+    assert_eq!(face.min_continuity_u(), Continuity::Smooth);
+    assert_eq!(face.continuity_u(1.0, TOL), Continuity::Smooth);
+    let two_faces = square_tube().trimmed((1.0, 3.0), (0.0, 1.0)).unwrap();
+    assert_eq!(two_faces.min_continuity_u(), Continuity::Order(0));
+    assert_eq!(two_faces.continuity_u(2.0, TOL), Continuity::Order(0));
+}

@@ -6,16 +6,18 @@ use crate::geometry::curves::{ElementaryCurve, ParametricCurve};
 use crate::geometry::surfaces::{ExtrusionSurface, ParametricSurface};
 use crate::math::numeric::boxtree::Aabb;
 use crate::math::numeric::{brent_minimum, newton_3d, solve_3x3};
+use crate::math::parameter_domain::ParameterDomain;
 use crate::operations::intersect::numeric::curve_curve::SHARPEST_TOUCH_RADIUS_IN_CONFUSIONS;
 use crate::operations::intersect::numeric::curve_surface_hull::CurveSurfaceHits;
 use crate::operations::intersect::numeric::marching::{REACH, anchor, own_size};
 use crate::operations::intersect::numeric::{overlap_runs, pairs_with_bspline};
+use crate::operations::intersect::one_contact::{self, as_a_turn, nearer_across_the_ends};
 use crate::operations::intersect::results::sort_by_parameter;
 use crate::operations::intersect::{
     CurveSurfaceHit, CurveSurfaceIntersection, curve_surface_multiplicity,
 };
 use crate::operations::search_domain::{curve_domain, u_domain, v_domain};
-use crate::{Frame, HasBoundingBox, Point, Tolerance, Transform, Transformable};
+use crate::{Frame, HasBoundingBox, Point, Tolerance, Transform, Transformable, Vector};
 
 /// The window an unbounded curve defined outside the crate is seeded
 /// over when nothing bounds the search: no box is known for the surface,
@@ -228,18 +230,10 @@ where
     same_contact(curve, surface, hit, &touch, tol).then_some(touch)
 }
 
-/// The `hits` (ordered by curve parameter) without those that are one
-/// contact with the hit kept before them (see [`same_contact`]), and on a
-/// periodic curve without a last hit that is one contact with the first,
-/// across the curve's seam. It runs once the overlaps are taken out: along
-/// an overlap every hit is one contact with the next, and merging them
-/// first would leave no run to join.
-///
-/// Only neighbours are compared. The roots of one contact are neighbours
-/// in curve parameter, and two hits far apart can pass the test by
-/// accident: the probes between them can land on other crossings, as at
-/// `x = 1, 2, 3` between the crossings at `x = 0` and `x = 4` of a curve
-/// meeting the surface at each integer.
+/// The `hits` (ordered by curve parameter), one per contact (see
+/// [`one_contact::distinct_contacts`]). It runs once the overlaps are
+/// taken out: along an overlap every hit is one contact with the next, and
+/// merging them first would leave no run to join.
 fn distinct_contacts<C, S>(
     curve: &C,
     surface: &S,
@@ -250,38 +244,23 @@ where
     C: ParametricCurve,
     S: ParametricSurface,
 {
-    let mut distinct: Vec<CurveSurfaceHit> = Vec::with_capacity(hits.len());
-    for hit in hits {
-        if distinct
-            .last()
-            .is_none_or(|kept| !same_contact(curve, surface, kept, &hit, tol))
-        {
-            distinct.push(hit);
-        }
-    }
-    if curve.period().is_some()
-        && let [first, .., last] = distinct.as_slice()
-        && same_contact(curve, surface, first, last, tol)
-    {
-        distinct.pop();
-    }
-    distinct
+    one_contact::distinct_contacts(
+        hits,
+        || curve.is_closed(tol),
+        |hit| hit.point,
+        |kept, hit| stays_on(curve, surface, kept, hit, tol),
+        |hit| {
+            let (u, v) = hit.surface_parameters;
+            hit.point.distance(surface.point_at(u, v))
+        },
+        tol,
+    )
 }
 
 /// Whether the hits `kept` and `hit` of `curve` on `surface` are one
-/// contact, so that only one of them is reported.
-///
-/// They are when they lie within `tol.confusion` of each other, or when
-/// the curve stays within `tol.confusion` of the surface between them:
-/// checked at the quarter, half and three-quarter points of the way from
-/// one hit's parameters to the other's, the surface parameters taken the
-/// shorter way round a period. The distance between the hits is not the
-/// test, since it has no size-free threshold: at a near-tangent contact
-/// the two roots sit about `sqrt(2 tol.confusion R)` apart, `R` the
-/// radius of the curve's curvature relative to the surface, yet the curve
-/// stays within confusion of the surface between them. Between two
-/// transversal crossings the curve leaves the surface by more than
-/// confusion once they are far enough apart to be two hits.
+/// contact, so that only one of them is reported: they lie within
+/// `tol.confusion` of each other, or the curve [stays on](stays_on) the
+/// surface between them.
 fn same_contact<C, S>(
     curve: &C,
     surface: &S,
@@ -293,28 +272,56 @@ where
     C: ParametricCurve,
     S: ParametricSurface,
 {
-    if kept.point.distance(hit.point) <= tol.confusion {
-        return true;
-    }
-    let shorter = |from: f64, to: f64, period: Option<f64>| match period {
-        Some(period) if period > 0.0 => {
-            let step = to - from;
-            step - period * (step / period).round()
-        }
-        _ => to - from,
-    };
+    kept.point.distance(hit.point) <= tol.confusion || stays_on(curve, surface, kept, hit, tol)
+}
+
+/// Whether `curve` stays within `tol.confusion` of `surface` between the
+/// hits `kept` and `hit` (see [`one_contact::stay_together`]), each
+/// parameter taken the shorter way round a closed direction.
+fn stays_on<C, S>(
+    curve: &C,
+    surface: &S,
+    kept: &CurveSurfaceHit,
+    hit: &CurveSurfaceHit,
+    tol: Tolerance,
+) -> bool
+where
+    C: ParametricCurve,
+    S: ParametricSurface,
+{
     let (t0, (u0, v0)) = (kept.curve_parameter, kept.surface_parameters);
     let (t1, (u1, v1)) = (hit.curve_parameter, hit.surface_parameters);
-    let (dt, du, dv) = (
-        shorter(t0, t1, curve.period()),
-        shorter(u0, u1, surface.u_period()),
-        shorter(v0, v1, surface.v_period()),
-    );
-    [0.25, 0.5, 0.75].into_iter().all(|fraction| {
-        let on_curve = curve.point_at(t0 + dt * fraction);
-        let on_surface = surface.point_at(u0 + du * fraction, v0 + dv * fraction);
-        on_curve.distance(on_surface) <= tol.confusion
-    })
+    let between = |[along, across, up]: [ParameterDomain; 3]| {
+        let (dt, du, dv) = (along.step(t0, t1), across.step(u0, u1), up.step(v0, v1));
+        one_contact::stay_together(
+            |fraction| {
+                let on_curve = curve.point_at(along.wrap_period(t0 + dt * fraction));
+                let on_surface = surface.point_at(
+                    across.wrap_period(u0 + du * fraction),
+                    up.wrap_period(v0 + dv * fraction),
+                );
+                on_curve.distance(on_surface)
+            },
+            tol,
+        )
+    };
+    let domains = [curve_domain(curve), u_domain(surface), v_domain(surface)];
+    if between(domains) {
+        return true;
+    }
+    let across = [
+        nearer_across_the_ends(domains[0], t0, t1) && curve.is_closed(tol),
+        nearer_across_the_ends(domains[1], u0, u1) && surface.is_u_closed(tol),
+        nearer_across_the_ends(domains[2], v0, v1) && surface.is_v_closed(tol),
+    ];
+    across.contains(&true)
+        && between(std::array::from_fn(|k| {
+            if across[k] {
+                as_a_turn(domains[k])
+            } else {
+                domains[k]
+            }
+        }))
 }
 
 /// Generic curve-surface intersection for any parametric curve and surface.
@@ -508,16 +515,67 @@ fn range_reaching_extrusion(
 /// an overlap takes out the hits within its range of parameters.
 fn on_curve<C: ParametricCurve>(curve: &C, t: f64, tol: Tolerance) -> Option<f64> {
     let domain = curve_domain(curve);
-    if domain.is_periodic() {
-        return Some(domain.wrap_period(t));
-    }
-    let (first, last) = curve.bounds();
-    if curve.period().is_some() || (first <= t && t <= last) {
+    if curve.period().is_some() && !domain.is_periodic() {
         return Some(t);
     }
-    let end = t.clamp(first, last);
-    let (_, tangent) = curve.first_derivatives(end);
-    ((t - end).abs() * tangent.magnitude() <= tol.confusion).then_some(end)
+    held(
+        domain,
+        t,
+        || curve.is_closed(tol),
+        |end| curve.first_derivatives(end).1,
+        tol,
+    )
+}
+
+/// The parameters `(u, v)` when they lie within the surface's bounds, as
+/// [`on_curve`] holds a curve's: a surface whose formula goes on past its
+/// bounds is met there by Newton too.
+fn on_surface<S: ParametricSurface>(
+    surface: &S,
+    (u, v): (f64, f64),
+    tol: Tolerance,
+) -> Option<(f64, f64)> {
+    let u = held(
+        u_domain(surface),
+        u,
+        || surface.is_u_closed(tol),
+        |end| surface.first_derivatives(end, v).1[0],
+        tol,
+    )?;
+    let v = held(
+        v_domain(surface),
+        v,
+        || surface.is_v_closed(tol),
+        |end| surface.first_derivatives(u, end).1[1],
+        tol,
+    )?;
+    Some((u, v))
+}
+
+/// `x` wrapped into a period, or held to an interval: the nearer end when
+/// it lies within `tol.confusion` in space beyond it, by the derivative
+/// `partial` there. Further out, a step past the seam of a `closed` shape
+/// is brought round to its other end, and any other is `None`.
+fn held(
+    domain: ParameterDomain,
+    x: f64,
+    closed: impl FnOnce() -> bool,
+    partial: impl FnOnce(f64) -> Vector,
+    tol: Tolerance,
+) -> Option<f64> {
+    if domain.is_periodic() {
+        return Some(domain.wrap_period(x));
+    }
+    let (first, last) = (domain.start(), domain.end());
+    if first <= x && x <= last {
+        return Some(x);
+    }
+    let end = x.clamp(first, last);
+    if (x - end).abs() * partial(end).magnitude() <= tol.confusion {
+        Some(end)
+    } else {
+        closed().then(|| as_a_turn(domain).wrap_period(x))
+    }
 }
 
 /// The range of curve parameters the sampled search seeds: the curve's
@@ -590,8 +648,6 @@ where
         .collect();
     order.truncate(KEEP);
     order.extend(other_dips);
-    let u_domain = u_domain(surface);
-    let v_domain = v_domain(surface);
     let mut hits: Vec<CurveSurfaceHit> = Vec::new();
     // Seeds converging onto one point keep one hit. Near-tangent seeds
     // reach distinct points of one grazing contact, and those stay: the
@@ -626,8 +682,8 @@ where
         let solved = newton_3d(f, jac, [t, proj.u, proj.v], 1e-3 * tol.confusion, 50);
         if let Some([rt, ru, rv]) = solved
             && let Some(rt) = on_curve(curve, rt, tol)
+            && let Some((ru, rv)) = on_surface(surface, (ru, rv), tol)
         {
-            let (ru, rv) = (u_domain.wrap_period(ru), v_domain.wrap_period(rv));
             let p = curve.point_at(rt);
             if p.distance(surface.point_at(ru, rv)) <= tol.confusion {
                 push(

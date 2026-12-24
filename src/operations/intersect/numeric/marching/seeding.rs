@@ -3,7 +3,6 @@
 
 use super::level_extrema::extremum_seeds;
 use super::pair::{SurfacePair, swap, unit_normal};
-use super::tracer::first_step;
 use crate::geometry::curves::{ElementaryCurve, ParametricCurve};
 use crate::geometry::surfaces::parametric_surface::reference_widths;
 use crate::geometry::surfaces::{BSplineSurface, ElementarySurface, ParametricSurface, Surface};
@@ -276,7 +275,7 @@ where
         return Vec::new();
     };
     let p = pair.point(x);
-    let h = first_step(pair, tol);
+    let h = pair.first_step(pair.second_forms(x, tol).as_ref(), tol);
     branches
         .into_iter()
         .flat_map(|d| [d * h, d * -h])
@@ -371,7 +370,8 @@ const RING_SAMPLES: usize = 48;
 /// the first surface, when the first surface's partials there give it no
 /// tangent plane (see [`unit_normal`]), one of them vanishing: the
 /// parameter of the vanishing partial runs over its range, the other is
-/// moved by a first step's length either way (see [`first_step`]), and
+/// moved by a first step's length either way (see
+/// [`SurfacePair::first_step`]), and
 /// the ring is the point it then sweeps, a first step from `x`. At each
 /// local minimum of the distance to the other surface over
 /// [`RING_SAMPLES`] samples, refined by Brent's method, a distance within
@@ -425,7 +425,7 @@ where
         }
     };
     let spacing = (high - low) / RING_SAMPLES as f64;
-    let step = first_step(pair, tol) / speed;
+    let step = pair.first_step(None, tol) / speed;
     let mut seeds = Vec::new();
     for side in [1.0, -1.0] {
         let across_value = x[across] + side * step;

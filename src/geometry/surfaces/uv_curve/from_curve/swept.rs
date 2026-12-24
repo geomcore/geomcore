@@ -23,9 +23,8 @@ use crate::geometry::curves::{
     Circle, Curve, Curve2D, Line, Line2D, ParametricCurve, ParametricCurve2D,
 };
 use crate::geometry::surfaces::{ExtrusionSurface, ParametricSurface, RevolutionSurface};
-use crate::math::elementary::curve::in_period;
+use crate::math::parameter_range::wrap_angle;
 use crate::{Point, Point2D, Tolerance, Vector2D};
-use std::f64::consts::TAU;
 
 /// The fractions of a bounded curve's range at which a curve is compared
 /// with the profile, and checked on the surface.
@@ -145,7 +144,7 @@ fn parallel_circle(
     let (_, v) = surface.parameters_of(start, tol);
     let (_, from) = surface.split(surface.profile().point_at(v));
     let (_, to) = surface.split(start);
-    let u = in_period(from.angle_with_reference(to, along), 0.0, TAU);
+    let u = wrap_angle(from.angle_with_reference(to, along));
     let rate = circle.normal().dot(along).signum();
     let line = Line2D::new(Point2D::new(u, v), Vector2D::new(rate, 0.0)).ok()?;
     // A circle across the axis but off it, or at another radius, is no
@@ -176,7 +175,7 @@ fn turned_profile(
         let (_, to) = surface.split(curve.point_at(t));
         (from.magnitude() > tol.confusion).then_some((from, to))
     })?;
-    let u = in_period(from.angle_with_reference(to, along), 0.0, TAU);
+    let u = wrap_angle(from.angle_with_reference(to, along));
     let turned = samples
         .iter()
         .all(|&t| close(surface.point_at(u, t), curve.point_at(t), tol));

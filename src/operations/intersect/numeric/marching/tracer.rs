@@ -44,17 +44,6 @@ where
     (CHORD_DEVIATION * tol.confusion).min(LARGEST_CHORD_SHARE * pair.smaller_size())
 }
 
-/// The length of a trace's first step on `pair`: the chord of a unit
-/// circle deviating from it by the allowed chord deviation (see
-/// [`chord_deviation`]).
-pub(super) fn first_step<A, B>(pair: SurfacePair<A, B>, tol: Tolerance) -> f64
-where
-    A: ParametricSurface,
-    B: ParametricSurface,
-{
-    (8.0 * chord_deviation(pair, tol)).sqrt()
-}
-
 /// How the surfaces meet where a step is taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Contact {
@@ -90,7 +79,8 @@ pub(super) enum Trace {
     /// The surfaces touch at the seed and no curve runs from it: the
     /// trace stays within a first step of it.
     Touch,
-    /// Fewer than four points traced, the surfaces crossing at the seed.
+    /// No curve traced, the surfaces crossing at the seed (see
+    /// [`Tracer::points_through`]).
     Lost,
 }
 
@@ -149,23 +139,35 @@ where
     /// traced in the touching mode of [`Contact`]; a touching trace no
     /// longer than a first step is a [`Trace::Touch`]: where the surfaces
     /// touch at a point, it runs only across the patch around it where
-    /// they lie within confusion of each other.
+    /// they lie within confusion of each other. A short one is a curve
+    /// where both its ends are the surfaces' own and they keep touching
+    /// along it (see [`SurfacePair::keep_touching`]), as on a narrow strip
+    /// of a cylinder touched along its rulings.
     pub(super) fn trace(&self, seed: [f64; 4]) -> Trace {
-        let contact = if self.pair.grazes(seed, self.tol) {
+        let forms = self.pair.second_forms(seed, self.tol);
+        let first_step = self.pair.first_step(forms.as_ref(), self.tol);
+        let contact = if self.pair.grazes_by(seed, forms.as_ref(), self.tol) {
             Contact::Touching
         } else {
             Contact::Crossing
         };
         let touching = contact == Contact::Touching;
         let length = |points: &[Point]| points.windows(2).map(|w| w[0].distance(w[1])).sum::<f64>();
-        match self.points_through(seed, contact) {
+        let touch_along = |points: &[Point], stalls: &[[f64; 4]]| {
+            length(points) >= first_step
+                || (stalls.is_empty()
+                    && forms
+                        .as_ref()
+                        .is_some_and(|forms| self.pair.keep_touching(forms, self.tol)))
+        };
+        match self.points_through(seed, contact, first_step) {
             Some(Polyline {
                 points,
                 tangents,
                 parameters,
                 stalls,
                 cuts,
-            }) if !touching || length(&points) >= first_step(self.pair, self.tol) => Trace::Curve {
+            }) if !touching || touch_along(&points, &stalls) => Trace::Curve {
                 points,
                 tangents,
                 parameters,
@@ -179,16 +181,24 @@ where
     }
 
     /// The points of the intersection through `seed`, traced both ways
-    /// from it, the steps taken in `contact` mode. Returns them in order (a
-    /// closed loop ends on its first point) with the unit tangent at each
-    /// along that order and the parameters where the trace stalled, or
-    /// `None` when fewer than four were traced. Where the surfaces touch,
+    /// from it, the steps taken in `contact` mode, starting at
+    /// `first_step`. Returns them in order (a closed loop ends on its first
+    /// point) with the unit tangent at each along that order and the
+    /// parameters where the trace stalled, or `None` when no curve was
+    /// traced: fewer than four points next to a stall, where the steps say
+    /// nothing sure of the curve, or the seed alone. A curve as short that
+    /// ends on the surfaces' bounds both ways is whole. Where the surfaces touch,
     /// the direction at each point is the one along which they keep
     /// touching, turned to go on the way the trace goes.
     ///
     /// The mode is held per step: the loop reads it at every step, so a
     /// step may change it without the pair or the caller knowing.
-    fn points_through(&self, seed: [f64; 4], contact: Contact) -> Option<Polyline> {
+    fn points_through(
+        &self,
+        seed: [f64; 4],
+        contact: Contact,
+        first_step: f64,
+    ) -> Option<Polyline> {
         let tol = self.tol;
         // Chord deviation allowed per step. The step follows the curvature
         // of the last one (a chord deviation of `chord_deviation`), and a
@@ -226,7 +236,7 @@ where
                 break;
             }
             let (mut x, mut p, mut t) = (seed, start, t0 * dir);
-            let mut h = first_step(self.pair, tol);
+            let mut h = first_step;
             // The tangent at `y` oriented along `t`, or `t` itself where the
             // tangent does not exist.
             let oriented = |y: [f64; 4], t: Vector| {
@@ -329,7 +339,11 @@ where
                     break;
                 }
                 let Some((y, q, ty, curvature, error, end_shifts)) = step else {
-                    stalls.push(x);
+                    // Within confusion of the surfaces' bounds, the trace
+                    // has reached its end.
+                    if pair.leaving(x, moved(x, &shifts, tol.confusion)).is_none() {
+                        stalls.push(x);
+                    }
                     break;
                 };
                 // Back at the seed: close the loop on it.
@@ -385,7 +399,8 @@ where
             tangents.push(t);
             parameters.push(y);
         }
-        (points.len() >= 4).then_some(Polyline {
+        let fewest = if stalls.is_empty() { 2 } else { 4 };
+        (points.len() >= fewest).then_some(Polyline {
             points,
             tangents,
             parameters,

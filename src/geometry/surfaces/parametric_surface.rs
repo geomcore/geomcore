@@ -470,7 +470,8 @@ pub trait ParametricSurface {
     /// Projects `point` onto the surface, returning the `(u, v)` parameters
     /// of the closest point and its distance. Distances within
     /// `tol.confusion` snap to `0.0`, matching
-    /// [`contains`](Self::contains).
+    /// [`contains`](Self::contains). A point with a NaN coordinate has no
+    /// closest point: every field of its projection is NaN.
     ///
     /// # Examples
     ///

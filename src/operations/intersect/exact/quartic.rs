@@ -646,7 +646,7 @@ fn nodal_cylinders(thin: &Cylinder, thick: &Cylinder, tol: Tolerance) -> Option<
 /// that crosses itself where the sphere touches the cylinder from inside
 /// (Viviani's curve, with `R = 2r = 2e`), one loop over an arc of
 /// generators, a tangent point, or nothing.
-#[inline]
+#[inline(always)]
 pub(super) fn sphere_off_cylinder_axis(
     sphere: &Sphere,
     cylinder: &Cylinder,
@@ -723,7 +723,7 @@ pub(super) fn sphere_off_cylinder_axis(
 /// generators point at the sphere, two loops, the loop that crosses itself
 /// where the sphere touches the cone, one loop over an arc of generators,
 /// or a tangent point.
-#[inline]
+#[inline(always)]
 pub(super) fn sphere_off_cone_axis(
     sphere: &Sphere,
     cone: &Cone,

@@ -17,6 +17,7 @@ use crate::geometry::surfaces::{
     SurfaceCurvatures, Torus, UvCurveTo3DError, elementary_surface_dispatch, surface_dispatch,
     surface_variants,
 };
+use crate::math::bspline::curve::min_continuity_within;
 use crate::math::numeric::newton_min_1d;
 use crate::math::parameter_range::in_range;
 use crate::{
@@ -318,14 +319,14 @@ impl<S: ParametricSurface> TrimmedSurface<S> {
         let mut best: Option<SurfaceProjection> = None;
         for (fixed, (low, high), along_u) in sides {
             let uv = |s: f64| if along_u { (s, fixed) } else { (fixed, s) };
-            let distance = |s: f64| {
-                let (u, v) = uv(s);
-                self.basis.point_at(u, v).distance(point)
-            };
             let seed = (0..=SAMPLES)
-                .map(|k| low + (high - low) * k as f64 / SAMPLES as f64)
-                .min_by(|a, b| distance(*a).total_cmp(&distance(*b)))
-                .unwrap_or(low);
+                .map(|k| {
+                    let s = low + (high - low) * k as f64 / SAMPLES as f64;
+                    let (u, v) = uv(s);
+                    (self.basis.point_at(u, v).distance(point), s)
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map_or(low, |(_, s)| s);
             let half_squared_distance = |s: f64| {
                 let (u, v) = uv(s);
                 let (at, first, second) = self.basis.second_derivatives(u, v);
@@ -390,6 +391,18 @@ impl<S: ParametricSurface + Into<Surface>> TrimmedSurface<S> {
     }
 }
 
+/// Whether `range` spans a whole `period`, as a trimmed curve's does.
+fn spans_whole_turn(range: (f64, f64), period: Option<f64>, tol: Tolerance) -> bool {
+    ParameterRange::new(range, period).spans_whole_period_within(tol)
+}
+
+/// Whether `t` is an end of `range`, within `tol.parametric`.
+fn is_range_end(t: f64, (first, last): (f64, f64), tol: Tolerance) -> bool {
+    [first, last]
+        .iter()
+        .any(|end| (t - end).abs() <= tol.parametric * (1.0 + end.abs()))
+}
+
 impl<S: ParametricSurface> ParametricSurface for TrimmedSurface<S> {
     #[inline]
     fn point_at(&self, u: f64, v: f64) -> Point {
@@ -441,20 +454,63 @@ impl<S: ParametricSurface> ParametricSurface for TrimmedSurface<S> {
         None
     }
 
+    /// Whether the `u` range spans a whole period of the basis, or all of
+    /// a basis closed in `u` without a period.
+    fn is_u_closed(&self, tol: Tolerance) -> bool {
+        spans_whole_turn(self.u_range, self.basis.u_period(), tol)
+            || (self.u_range == self.basis.u_bounds() && self.basis.is_u_closed(tol))
+    }
+
+    /// As [`is_u_closed`](Self::is_u_closed), for `v`.
+    fn is_v_closed(&self, tol: Tolerance) -> bool {
+        spans_whole_turn(self.v_range, self.basis.v_period(), tol)
+            || (self.v_range == self.basis.v_bounds() && self.basis.is_v_closed(tol))
+    }
+
+    /// The basis's continuity in `u`, and `Smooth` at the ends of the
+    /// range (within `tol.parametric`), where the surface is seen from the
+    /// inside only, as at the bounds of a non-periodic B-spline.
     fn continuity_u(&self, u: f64, tol: Tolerance) -> Continuity {
+        if is_range_end(u, self.u_range, tol) {
+            return Continuity::Smooth;
+        }
         self.basis.continuity_u(u, tol)
     }
 
     fn continuity_v(&self, v: f64, tol: Tolerance) -> Continuity {
+        if is_range_end(v, self.v_range, tol) {
+            return Continuity::Smooth;
+        }
         self.basis.continuity_v(v, tol)
     }
 
+    /// The worst B-spline knot strictly inside the `u` range, so a patch
+    /// that avoids a crease of its basis is smooth. A basis other than a
+    /// B-spline reports its own minimum.
     fn min_continuity_u(&self) -> Continuity {
-        self.basis.min_continuity_u()
+        match self.basis.as_bspline() {
+            Some(bspline) => min_continuity_within(
+                bspline.u_degree(),
+                bspline.u_knots(),
+                bspline.u_multiplicities(),
+                bspline.u_period(),
+                self.u_range,
+            ),
+            None => self.basis.min_continuity_u(),
+        }
     }
 
     fn min_continuity_v(&self) -> Continuity {
-        self.basis.min_continuity_v()
+        match self.basis.as_bspline() {
+            Some(bspline) => min_continuity_within(
+                bspline.v_degree(),
+                bspline.v_knots(),
+                bspline.v_multiplicities(),
+                bspline.v_period(),
+                self.v_range,
+            ),
+            None => self.basis.min_continuity_v(),
+        }
     }
 
     fn curvatures(&self, u: f64, v: f64, tol: Tolerance) -> Option<SurfaceCurvatures> {
@@ -471,6 +527,9 @@ impl<S: ParametricSurface> ParametricSurface for TrimmedSurface<S> {
     /// other than the basis's closest point is not searched.
     fn project_point(&self, point: Point, tol: Tolerance) -> SurfaceProjection {
         use crate::operations::projection::snap_distance;
+        if !point.is_finite() {
+            return SurfaceProjection::UNDEFINED;
+        }
         let on_basis = self.basis.project_point(point, tol);
         if let Some((u, v)) = self
             .restriction()

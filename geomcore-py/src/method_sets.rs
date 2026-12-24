@@ -906,8 +906,9 @@ macro_rules! parametric_surface {
                 point: PyPoint,
                 tol: Option<ToleranceArgument>,
             ) -> PySurfaceProjection {
-                let projection = slf.borrow().0.project_point(point.0, tolerance(tol));
-                PySurfaceProjection::new(projection, slf, point.0)
+                let tol = tolerance(tol);
+                let projection = slf.borrow().0.project_point(point.0, tol);
+                PySurfaceProjection::new(projection, slf, point.0, tol)
             }
 
             /// Projects each point in `points` onto the surface, returning a
@@ -928,7 +929,7 @@ macro_rules! parametric_surface {
                 projections
                     .into_iter()
                     .zip(points)
-                    .map(|(projection, point)| PySurfaceProjection::new(projection, slf, point))
+                    .map(|(projection, point)| PySurfaceProjection::new(projection, slf, point, tol))
                     .collect()
             }
 
@@ -1206,7 +1207,7 @@ macro_rules! parametric_surface {
                     };
                     let projections: Vec<PySurfaceProjection> = projections
                         .into_iter()
-                        .map(|projection| PySurfaceProjection::new(projection, slf, point))
+                        .map(|projection| PySurfaceProjection::new(projection, slf, point, tol))
                         .collect();
                     return Ok(projections.into_pyobject(py)?.into_any().unbind());
                 }

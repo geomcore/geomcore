@@ -3,7 +3,7 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 use super::*;
 use crate::prelude::*;
 use crate::{
-    Axis, BSplineCurve, BSplineSurface, Cone, Cylinder, ElementarySurface, Ellipse,
+    Axis, BSplineCurve, BSplineSurface, Circle, Cone, Cylinder, ElementarySurface, Ellipse,
     ExtrusionSurface, Frame, Line, Line2D, Plane, Point2D, RevolutionSurface, Sphere, Torus,
     TrimmedCurve2D, Vector2D, curve_3d_to_uv_within, uv_curve_to_3d_within,
 };
@@ -428,4 +428,16 @@ fn test_intersection_with_a_plane_is_numeric_and_lies_on_both() {
     let line = Line::new(Point::new(1.0, 0.5, -3.0), Vector::Z).unwrap();
     let hits = line.intersect(&offset, TOL);
     assert_eq!(hits.hits().len(), 1);
+}
+
+#[test]
+fn test_projection_beside_the_seam_stays_in_the_period() {
+    let circle = Circle::new(Point::ORIGIN, Vector::Z, 2.0).unwrap();
+    let extrusion = ExtrusionSurface::new(circle.into(), Vector::Z).unwrap();
+    let offset = OffsetSurface::new(extrusion, 0.3).unwrap();
+    for angle in [-1e-9_f64, -1e-12, -1e-15, -1e-17, 0.0, 1e-17, 1e-12] {
+        let point = Point::new(3.0 * angle.cos(), 3.0 * angle.sin(), 0.4);
+        let u = offset.project_point(point, TOL).u;
+        assert!((0.0..TAU).contains(&u), "{angle:e}: {u}");
+    }
 }

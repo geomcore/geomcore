@@ -881,3 +881,18 @@ fn a_loop_from_a_pole_back_to_it_reads_both_ends_on_the_pole() {
         }
     }
 }
+
+#[test]
+fn an_ellipse_around_a_full_turn_patch_maps_as_on_its_basis() {
+    let cylinder = Cylinder::new(Point::ORIGIN, Vector::Z, 2.0).unwrap();
+    let ellipse = Ellipse::new(
+        Point::ORIGIN,
+        Vector::new(0.0, 1.0, 1.0),
+        Vector::new(0.0, 1.0, -1.0),
+        2.0 * 2f64.sqrt(),
+        2.0,
+    )
+    .unwrap();
+    let patch = cylinder.trimmed((0.0, TAU), (-5.0, 5.0)).unwrap();
+    approximated(&patch, &ellipse, 1e-4);
+}

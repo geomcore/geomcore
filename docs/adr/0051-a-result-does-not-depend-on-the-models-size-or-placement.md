@@ -27,3 +27,9 @@ This amends ADR 0006 and the glossary's model size on one point: the cube that b
 A fix to a search or a closed form that removes a dependence on size or placement shortens the list in the same change. A new operation is added to the judge with its family. The numeric searches on unbounded geometry and on free-form surface pairs hold most of the list today.
 
 Some points cannot be held to the judge's slack under a translation, whatever the search: moving the shapes rounds their coordinates by about `EPSILON` times the distance before any search runs, and a crossing at the sine `a` moves along the curve by that rounding over `a`. A segment crossing a plane at a slope of 1e-8 and translated by 1e7 has its crossing 0.1 away on the shapes as given. The judge compares such a pair's completeness, hits and multiplicities, and leaves out the crossing's point (#429).
+
+## Amendment: the march's first step is the operands' (#567)
+
+The first step of a march between two surfaces was the chord of a circle of radius one that strays by the allowed deviation, whatever the surfaces. Three decisions hung on it: a tangent trace shorter than the step was a point, the surfaces osculated where they parted by less than confusion over it, and a curve of fewer than four points was lost. On a cylinder of radius above 4,000 a ruling where a plane touches it was read as an overlap or a point, and a cut across a patch lower than the step was dropped.
+
+The step is now the chord of an arc as sharp as the sharper of the two surfaces where the march starts, or of the smaller surface's size where they are flatter. A short tangent trace is a curve where the surfaces keep touching along it, their curvatures agreeing in one direction, and it ends at their bounds both ways; a trace that ends within confusion of the bounds has ended there. A trace of two or three points is a curve on the same condition.

@@ -7,7 +7,7 @@ use crate::math::parameter_domain::ParameterDomain;
 use crate::math::parameter_range::ParameterRange;
 
 /// The domain of `curve`.
-pub(crate) fn curve_domain<C: ParametricCurve>(curve: &C) -> ParameterDomain {
+pub(crate) fn curve_domain<C: ParametricCurve + ?Sized>(curve: &C) -> ParameterDomain {
     ParameterRange::new(curve.bounds(), curve.period()).search_domain()
 }
 

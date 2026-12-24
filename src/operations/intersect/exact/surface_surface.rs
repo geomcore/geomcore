@@ -2,7 +2,7 @@
 //! pair, solved in closed form.
 
 use super::contact::{
-    ContactSurface, crossings_read_as_touching, offset_within_placement_rounding,
+    ContactSurface, axes_read_as_one, crossings_read_as_touching, offset_within_placement_rounding,
     offset_within_rounding, parted_conics_read_as_given, reads_as_touching_across,
 };
 use super::curve_curve::{
@@ -17,8 +17,8 @@ use std::f64::consts::PI;
 
 use crate::geometry::surfaces::ParametricSurface;
 use crate::{
-    Circle, Circle2D, Cone, Cylinder, Ellipse, Hyperbola, IntersectExact, Line, Parabola, Plane,
-    Point, Point2D, Sphere, Tolerance, Torus, Vector, Vector2D,
+    Axis, Circle, Circle2D, Cone, Cylinder, Ellipse, Hyperbola, IntersectExact, Line, Parabola,
+    Plane, Point, Point2D, Sphere, Tolerance, Torus, Vector, Vector2D,
 };
 /// Result of intersecting two planes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1850,8 +1850,14 @@ impl IntersectExact<Cylinder> for Sphere {
         // are within confusion of the one (see `reads_as_touching`): the
         // curvature across it is the sphere's.
         if tube > r + tol.confusion {
-            SphereCylinderIntersection::Empty
-        } else if tube >= r - tol.confusion
+            return SphereCylinderIntersection::Empty;
+        }
+        let half_height = (r * r - tube * tube).max(0.0).sqrt();
+        let sine = half_height / r;
+        if !axes_read_as_one((self, cylinder), dist, sine, self.center(), r + tube, tol) {
+            return nearly_on_axis(|| sphere_off_cylinder_axis(self, cylinder, tol));
+        }
+        if tube >= r - tol.confusion
             && reads_as_touching_across(
                 (self, cylinder),
                 1.0 / r,
@@ -1865,9 +1871,8 @@ impl IntersectExact<Cylinder> for Sphere {
                 .expect("tube radius is non-negative by construction");
             SphereCylinderIntersection::Circle(circle)
         } else {
-            let h = (r * r - tube * tube).sqrt();
             let mk = |s: f64| {
-                Circle::new(self.center() + a * (s * h), a, tube)
+                Circle::new(self.center() + a * (s * half_height), a, tube)
                     .expect("tube radius is non-negative by construction")
             };
             SphereCylinderIntersection::TwoCircles(mk(1.0), mk(-1.0))
@@ -1926,6 +1931,11 @@ impl IntersectExact<Cone> for Sphere {
         if reach > r + tol.confusion {
             return SphereConeIntersection::Empty;
         }
+        let half_chord = (r * r - reach * reach).max(0.0).sqrt();
+        let sine = half_chord / r;
+        if !axes_read_as_one((self, cone), dist, sine, self.center(), r + tc.abs(), tol) {
+            return nearly_on_axis(|| sphere_off_cone_axis(self, cone, tol));
+        }
         let tan_phi = slope.abs();
         let mk = |alpha: f64| {
             Circle::new(apex + a * alpha, a, alpha.abs() * tan_phi)
@@ -1947,7 +1957,7 @@ impl IntersectExact<Cone> for Sphere {
         {
             return SphereConeIntersection::TangentCircle(mk(base));
         }
-        let root = (r * r - reach * reach).sqrt() * cos_phi.abs();
+        let root = half_chord * cos_phi.abs();
         let (first, second) = (base + root, base - root);
         // A ring within confusion of the apex, along the generator, is
         // the apex: it lies on the sphere.
@@ -2118,8 +2128,15 @@ impl IntersectExact<Plane> for Torus {
             // `reads_as_touching`): the curvature across it is the tube's,
             // the rounding that of the centre's coordinates and the radii.
             if h_abs > minor + tol.confusion {
-                TorusPlaneIntersection::Empty
-            } else if h_abs >= minor - tol.confusion
+                return TorusPlaneIntersection::Empty;
+            }
+            let s_rad = (minor * minor - h * h).max(0.0).sqrt();
+            let miss = sin * (major + minor);
+            let size = major + minor + h_abs;
+            if !axes_read_as_one((self, plane), miss, s_rad / minor, o, size, tol) {
+                return nearly_on_axis(|| spiric_section(self, plane, tol));
+            }
+            if h_abs >= minor - tol.confusion
                 && reads_as_touching_across(
                     (self, plane),
                     1.0 / minor,
@@ -2135,7 +2152,6 @@ impl IntersectExact<Plane> for Torus {
                         .expect("major radius is positive by construction"),
                 )
             } else {
-                let s_rad = (minor * minor - h * h).sqrt();
                 let center = o - n * h;
                 let mk = |rad: f64| Circle::new(center, n, rad).expect("kept radii non-negative");
                 if major - s_rad >= -tol.confusion {
@@ -2241,13 +2257,22 @@ impl IntersectExact<Sphere> for Torus {
         let o = self.center();
         let w = sphere.center() - o;
         let tc = w.dot(a);
-        if (w - a * tc).magnitude() > tol.confusion {
-            return torus_sphere(self, sphere, tol).unwrap_or(TorusSphereIntersection::NotAnalytic);
+        let miss = (w - a * tc).magnitude();
+        let off_axis =
+            || torus_sphere(self, sphere, tol).unwrap_or(TorusSphereIntersection::NotAnalytic);
+        if miss > tol.confusion {
+            return off_axis();
         }
         let great_circle = Circle2D::new(Point2D::new(tc, 0.0), sphere.radius())
             .expect("a sphere's radius is non-negative");
         let ring = |section: Point2D| latitude_circle(o, a.vector(), section, tol);
-        match meridian_circles_meet(&tube_section(self), &great_circle, (self, sphere), tol) {
+        let tube = tube_section(self);
+        let sections = meridian_circles_meet(&tube, &great_circle, (self, sphere), tol);
+        if !sections_read_on_one_axis(&sections, (&tube, &great_circle), miss, (self, sphere), tol)
+        {
+            return nearly_on_axis(off_axis);
+        }
+        match sections {
             CircleCircle2DIntersection::Points(p, q) => {
                 let (p, q) = lower_first(p, q);
                 match (ring(p), ring(q)) {
@@ -2304,15 +2329,14 @@ impl IntersectExact<Cylinder> for Torus {
             angular: tol.angular_for_extent(major + minor),
             ..tol
         };
+        let off_axis = || match torus_cylinder(self, cylinder, tol) {
+            Some(OcticCut::Curve(curve)) => TorusCylinderIntersection::Octic(curve),
+            Some(OcticCut::TangentPoint(point)) => TorusCylinderIntersection::TangentPoint(point),
+            Some(OcticCut::Empty) => TorusCylinderIntersection::Empty,
+            None => TorusCylinderIntersection::NotAnalytic,
+        };
         if !cylinder.axis().is_coaxial(self.axis(), across_the_torus) {
-            return match torus_cylinder(self, cylinder, tol) {
-                Some(OcticCut::Curve(curve)) => TorusCylinderIntersection::Octic(curve),
-                Some(OcticCut::TangentPoint(point)) => {
-                    TorusCylinderIntersection::TangentPoint(point)
-                }
-                Some(OcticCut::Empty) => TorusCylinderIntersection::Empty,
-                None => TorusCylinderIntersection::NotAnalytic,
-            };
+            return off_axis();
         }
         let rc = cylinder.radius();
         let gap = (rc - major).abs();
@@ -2321,15 +2345,20 @@ impl IntersectExact<Cylinder> for Torus {
         // curvature across it is the tube's.
         let size = major + minor + rc;
         if gap > minor + tol.confusion {
-            TorusCylinderIntersection::Empty
-        } else if gap >= minor - tol.confusion
+            return TorusCylinderIntersection::Empty;
+        }
+        let h = (minor * minor - gap * gap).max(0.0).sqrt();
+        let miss = axis_miss(self, cylinder.axis(), major + minor);
+        if !axes_read_as_one((self, cylinder), miss, h / minor, o, size, tol) {
+            return nearly_on_axis(off_axis);
+        }
+        if gap >= minor - tol.confusion
             && reads_as_touching_across((self, cylinder), 1.0 / minor, o, minor - gap, size, tol)
         {
             TorusCylinderIntersection::TangentCircle(
                 Circle::new(o, a, rc).expect("tube radius is non-negative by construction"),
             )
         } else {
-            let h = (minor * minor - gap * gap).max(0.0).sqrt();
             let mk = |s: f64| {
                 Circle::new(o + a * (s * h), a, rc)
                     .expect("tube radius is non-negative by construction")
@@ -2379,18 +2408,21 @@ impl IntersectExact<Cone> for Torus {
         // axis about it moves the cone by at most the confusion tolerance
         // across the torus.
         let reach = w.magnitude() + major + minor;
+        let off_axis = || match torus_cone(self, cone, tol) {
+            Some(OcticCut::Curve(curve)) => TorusConeIntersection::Octic(curve),
+            Some(OcticCut::TangentPoint(point)) => TorusConeIntersection::TangentPoint(point),
+            Some(OcticCut::Empty) => TorusConeIntersection::Empty,
+            None => TorusConeIntersection::NotAnalytic,
+        };
         if !self
             .axis()
             .is_parallel(cone.axis(), tol.angular_for_extent(reach))
             || !self.axis().contains(apex, tol)
         {
-            return match torus_cone(self, cone, tol) {
-                Some(OcticCut::Curve(curve)) => TorusConeIntersection::Octic(curve),
-                Some(OcticCut::TangentPoint(point)) => TorusConeIntersection::TangentPoint(point),
-                Some(OcticCut::Empty) => TorusConeIntersection::Empty,
-                None => TorusConeIntersection::NotAnalytic,
-            };
+            return off_axis();
         }
+        let miss = w.component_perpendicular_to(a).magnitude()
+            + a.cross(cone.frame().z_direction().vector()).magnitude() * reach;
         let apex = Point2D::new(w.dot(a), 0.0);
         // The generators' unit directions, from their slope.
         let slope = slope.abs();
@@ -2400,6 +2432,15 @@ impl IntersectExact<Cone> for Torus {
         let mut rings: Vec<LatitudeRing> = Vec::new();
         for sine in [sine, -sine] {
             let generator = Vector2D::new(cosine, sine);
+            let across = (tube.0 - apex).cross(generator).abs();
+            if across <= minor + tol.confusion {
+                // The generator crosses the tube's circle, or touches it.
+                let half_chord = (minor * minor - across * across).max(0.0).sqrt();
+                let crossing = half_chord / minor;
+                if !axes_read_as_one((self, cone), miss, crossing, o, reach, tol) {
+                    return nearly_on_axis(off_axis);
+                }
+            }
             let mut push = |section: Point2D, tangent: bool| {
                 if let Some(circle) = latitude_circle(o, a.vector(), section, tol) {
                     // A ring on the apex is found from both nappes.
@@ -2470,7 +2511,7 @@ impl IntersectExact<Torus> for Torus {
             angular: tol.angular_for_extent(r2 + s2),
             ..tol
         };
-        if !self.axis().is_coaxial(other.axis(), across_the_other_torus) {
+        let off_axis = || {
             // Where a circle of this torus lies on the other, reading along
             // this torus's tube circles gives up; the other's may still
             // read it, a latitude circle of this torus being a line of
@@ -2483,7 +2524,7 @@ impl IntersectExact<Torus> for Torus {
                     cut => cut,
                 })
             });
-            return match cut {
+            match cut {
                 Some(OcticCut::Curve(curve)) => match curve.shared_circle() {
                     // Touching along a shared tube circle and nowhere else.
                     Some(circle)
@@ -2496,12 +2537,21 @@ impl IntersectExact<Torus> for Torus {
                 Some(OcticCut::TangentPoint(point)) => TorusTorusIntersection::TangentPoint(point),
                 Some(OcticCut::Empty) => TorusTorusIntersection::Empty,
                 None => TorusTorusIntersection::NotAnalytic,
-            };
+            }
+        };
+        if !self.axis().is_coaxial(other.axis(), across_the_other_torus) {
+            return off_axis();
         }
         let other_tube = Circle2D::new(Point2D::new(w.dot(a), r2), s2)
             .expect("a torus's minor radius is non-negative");
+        let tube = tube_section(self);
+        let sections = meridian_circles_meet(&tube, &other_tube, (self, other), tol);
+        let miss = axis_miss(self, other.axis(), r2 + s2);
+        if !sections_read_on_one_axis(&sections, (&tube, &other_tube), miss, (self, other), tol) {
+            return nearly_on_axis(off_axis);
+        }
         let ring = |section: Point2D| latitude_circle(o1, a.vector(), section, tol);
-        match meridian_circles_meet(&tube_section(self), &other_tube, (self, other), tol) {
+        match sections {
             CircleCircle2DIntersection::Points(p, q) => {
                 let (p, q) = lower_first(p, q);
                 match (ring(p), ring(q)) {
@@ -2523,6 +2573,54 @@ impl IntersectExact<Torus> for Torus {
 /// A torus and a surface of revolution about its axis: the contact is
 /// read from the torus's centre, within their size of where they meet.
 type Place<'a, Other> = (&'a Torus, &'a Other);
+
+/// What `off_axis`, the solver of shapes off their axis, gives a pair whose
+/// axes miss each other by less than confusion but are not read as one:
+/// rare, and kept out of the way of the pairs that go there at once.
+#[cold]
+#[inline(never)]
+fn nearly_on_axis<T>(off_axis: impl FnOnce() -> T) -> T {
+    off_axis()
+}
+
+/// How far `axis` misses the axis of `torus`, near its centre, and what
+/// turning it onto that axis moves a shape reaching `extent`.
+fn axis_miss(torus: &Torus, axis: Axis, extent: f64) -> f64 {
+    let direction = axis.direction();
+    let beside = (torus.center() - axis.origin()).component_perpendicular_to(direction);
+    beside.magnitude()
+        + torus
+            .frame()
+            .z_direction()
+            .cross(direction.vector())
+            .magnitude()
+            * extent
+}
+
+/// Whether two surfaces of revolution whose axes are `miss` apart meet
+/// where their `circles`, the sections by a half-plane on one axis, do (see
+/// [`axes_read_as_one`]). `sections` is where the circles meet: two circles
+/// that cross do so at an angle whose sine is the distance between the
+/// centres times half the common chord, over the radii.
+#[inline]
+fn sections_read_on_one_axis(
+    sections: &CircleCircle2DIntersection,
+    (first, second): (&Circle2D, &Circle2D),
+    miss: f64,
+    operands: Place<impl ContactSurface>,
+    tol: Tolerance,
+) -> bool {
+    let apart = first.center().distance(second.center());
+    let sine = match sections {
+        CircleCircle2DIntersection::Empty | CircleCircle2DIntersection::Coincident => return true,
+        CircleCircle2DIntersection::Tangent(_) => 0.0,
+        CircleCircle2DIntersection::Points(p, q) => {
+            0.5 * p.distance(*q) * apart / (first.radius() * second.radius())
+        }
+    };
+    let size = operands.0.major_radius() + first.radius() + second.radius() + apart;
+    axes_read_as_one(operands, miss, sine, operands.0.center(), size, tol)
+}
 
 /// Where two circles of the sections of surfaces of revolution about one
 /// axis by a half-plane on it meet: each point a latitude ring. Circles

@@ -8,10 +8,10 @@
 mod common;
 
 use common::samples::{
-    curves, curves_2d, parameters, surface_parameters, surfaces, trimmed, trimmed_2d,
+    curves, curves_2d, parameters, surface_parameters, surfaces, trimmed, trimmed_2d, trimmed_range,
 };
 use geomcore::prelude::*;
-use geomcore::{Point, Point2D, Tolerance};
+use geomcore::{Point, Point2D, Surface, Tolerance, TrimmedSurface};
 use std::fmt::Debug;
 
 const TOL: Tolerance = Tolerance::DEFAULT;
@@ -169,6 +169,44 @@ fn check_surface<S: ParametricSurface + Debug>(surface: &S) {
     );
 }
 
+fn trimmed_surface(surface: &Surface) -> TrimmedSurface<Surface> {
+    TrimmedSurface::new(
+        surface.clone(),
+        trimmed_range(surface.u_bounds()),
+        trimmed_range(surface.v_bounds()),
+    )
+    .unwrap()
+}
+
+/// A point with a NaN coordinate has no closest point on any surface.
+#[test]
+fn test_a_nan_point_projects_to_nothing_on_every_surface() {
+    fn check<S: ParametricSurface + Debug>(surface: &S) {
+        for point in [
+            Point::new(f64::NAN, 0.0, 0.0),
+            Point::new(0.0, f64::NAN, 0.0),
+            Point::new(0.0, 0.0, f64::NAN),
+        ] {
+            let projection = surface.project_point(point, TOL);
+            let fields = [
+                projection.u,
+                projection.v,
+                projection.point.x,
+                projection.distance,
+            ];
+            assert!(
+                fields.iter().all(|x| x.is_nan()),
+                "{surface:?} at {point:?}: {projection:?}"
+            );
+            assert!(!surface.contains(point, TOL), "{surface:?} at {point:?}");
+        }
+    }
+    for surface in surfaces() {
+        check(&surface);
+        check(&trimmed_surface(&surface));
+    }
+}
+
 #[test]
 fn test_shared_methods_agree_on_every_curve() {
     for curve in curves() {
@@ -192,6 +230,7 @@ fn test_shared_methods_agree_on_every_curve_2d() {
 fn test_shared_methods_agree_on_every_surface() {
     for surface in surfaces() {
         check_surface(&surface);
+        check_surface(&trimmed_surface(&surface));
         if let Some(elementary) = surface.as_elementary() {
             check_surface(&elementary);
         }
@@ -220,12 +259,7 @@ fn test_every_order_up_to_the_highest_evaluates() {
                 assert!(d.is_finite(), "{surface:?} at order ({du}, {})", order - du);
             }
         }
-        let trimmed = geomcore::TrimmedSurface::new(
-            surface.clone(),
-            common::samples::trimmed_range(surface.u_bounds()),
-            common::samples::trimmed_range(surface.v_bounds()),
-        )
-        .unwrap();
+        let trimmed = trimmed_surface(&surface);
         assert_eq!(trimmed.highest_derivative_order(), highest, "{surface:?}");
     }
 }
