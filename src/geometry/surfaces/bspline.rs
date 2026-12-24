@@ -455,19 +455,20 @@ impl BSplineSurface {
             Direction::U => self.u_knots.bounds(),
             Direction::V => self.v_knots.bounds(),
         };
-        // An open surface shows it at one point, without its boundaries.
-        let (one, other) = match direction {
-            Direction::U => {
-                let v = self.v_knots.bounds().0;
-                (self.point_at(first, v), self.point_at(last, v))
+        // An open surface shows it at one corner, a pole where its knots
+        // are clamped, without its boundaries.
+        let (u, v) = (self.u_knots.bounds(), self.v_knots.bounds());
+        if editing::is_clamped_to(&self.u_knots, u.0, u.1)
+            && editing::is_clamped_to(&self.v_knots, v.0, v.1)
+        {
+            let row = self.v_knots.pole_count();
+            let across = match direction {
+                Direction::U => self.poles.len() - row,
+                Direction::V => row - 1,
+            };
+            if self.poles[0].distance(self.poles[across]) > tol.confusion {
+                return false;
             }
-            Direction::V => {
-                let u = self.u_knots.bounds().0;
-                (self.point_at(u, first), self.point_at(u, last))
-            }
-        };
-        if one.distance(other) > 2.0 * tol.confusion {
-            return false;
         }
         let start = self.iso(direction, first);
         let end = self.iso(direction, last);
