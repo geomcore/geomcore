@@ -9,6 +9,17 @@ use geomcore::{Discretization, Discretization2D, DiscretizationCriteria};
 use pyo3::prelude::*;
 use pyo3::types::{PyIterator, PyList};
 
+/// The item of `points` at a Python index, counted from the end where
+/// negative.
+fn item<P: Copy>(points: &[P], index: isize) -> Option<P> {
+    let from_start = if index < 0 {
+        points.len().checked_add_signed(index)?
+    } else {
+        index.unsigned_abs()
+    };
+    points.get(from_start).copied()
+}
+
 /// A discretized 3D curve: points on the curve in order of parameter,
 /// joined by straight segments. `parameters[i]` is the parameter of
 /// `points[i]`; segment `i` joins `points[i]` and `points[i + 1]` and
@@ -64,6 +75,12 @@ impl PyDiscretization {
         py: Python<'py>,
         index: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
+        // One point, without building the others.
+        if let Ok(at) = index.extract::<isize>()
+            && let Some(point) = item(&self.0.points, at)
+        {
+            return Ok(PyPoint(point).into_pyobject(py)?.into_any());
+        }
         PyList::new(py, self.points())?.as_any().get_item(index)
     }
 
@@ -158,6 +175,12 @@ impl PyDiscretization2D {
         py: Python<'py>,
         index: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
+        // One point, without building the others.
+        if let Ok(at) = index.extract::<isize>()
+            && let Some(point) = item(&self.0.points, at)
+        {
+            return Ok(PyPoint2D(point).into_pyobject(py)?.into_any());
+        }
         PyList::new(py, self.points())?.as_any().get_item(index)
     }
 

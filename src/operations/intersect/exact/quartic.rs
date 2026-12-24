@@ -487,9 +487,8 @@ pub(super) fn crossing_cylinders(
     // `lower` and `upper`.
     let upper = (r2 - d) / r1;
     let lower = (-r2 - d) / r1;
-    let cosine = a1.dot(a2);
     let discriminant = Discriminant::TwoFactors {
-        scale: (1.0 - cosine * cosine) * r1 * r1,
+        scale: a1.cross(a2).square_magnitude() * r1 * r1,
         cosines: [upper, lower],
         shift: UNSHIFTED,
     };
@@ -619,9 +618,8 @@ fn nodal_cylinders(thin: &Cylinder, thick: &Cylinder, tol: Tolerance) -> Option<
     } else {
         ([(r2 - d) / r1, -1.0], 1, 0.0, -normal)
     };
-    let cosine = a1.dot(a2);
     let discriminant = Discriminant::TwoFactors {
-        scale: (1.0 - cosine * cosine) * r1 * r1,
+        scale: a1.cross(a2).square_magnitude() * r1 * r1,
         cosines,
         shift: UNSHIFTED,
     };
@@ -702,7 +700,11 @@ pub(super) fn sphere_off_cylinder_axis(
     } else if c < -1.0 {
         (&around, None)
     } else {
-        let half = c.acos();
+        // `1 − c` and `1 + c`, over `2 r e`.
+        let half = angle_from_cosine_gaps(
+            (radius - (e - r)) * (radius + (e - r)),
+            (r + e - radius) * (r + e + radius),
+        );
         (&[arc(t0, -half, half, [Ends::Both, Ends::Neither])], None)
     };
     let surfaces = Surfaces::SphereCylinder(of_radius(sphere, radius), *cylinder);
@@ -833,7 +835,26 @@ pub(super) fn sphere_off_cone_axis(
                 return quartic(radius, factored(cosines_at(reach)), &around, None);
             }
         }
-        let half = cosines_at(reach)[factor].clamp(-1.0, 1.0).acos();
+        // From the nearest generator, where `|m|` falls to `reach`:
+        // `(|m| − reach)(|m| + reach) = R² − d²`, `d` the centre's
+        // distance to the generator.
+        let (m_near, m_far) = (sign * m_nearest, sign * m_farthest);
+        let far_gap = if m_far > 0.0 {
+            let distance = off_line(farthest);
+            (distance - radius) * (distance + radius) / (reach + m_far)
+        } else {
+            reach - m_far
+        };
+        let near_distance = off_line(nearest);
+        let from_nearest = angle_from_cosine_gaps(
+            (radius - near_distance) * (radius + near_distance) / (m_near + reach),
+            far_gap,
+        );
+        let half = if factor == 0 {
+            from_nearest
+        } else {
+            PI - from_nearest
+        };
         components[arcs] = if factor == 0 {
             arc(t0, -half, half, [Ends::Both, Ends::Neither])
         } else {
@@ -1910,6 +1931,14 @@ fn apex_loop(squares: [LinearForm; 2], at: f64) -> Loops {
     }
 }
 
+/// The angle in `[0, π]` whose cosine is `c`, from `1 − c` and `1 + c`
+/// times one positive factor. Each is given without cancellation, where
+/// `acos` would keep half the digits of an angle near `0` or `π`: a small
+/// sphere crosses a wide cylinder over a few millionths of a turn.
+fn angle_from_cosine_gaps(one_less: f64, one_more: f64) -> f64 {
+    2.0 * one_less.max(0.0).sqrt().atan2(one_more.max(0.0).sqrt())
+}
+
 /// The loop over the generators from `t0 + from` to `t0 + to`, `ends`
 /// where each factor of the discriminant vanishes.
 fn arc(t0: f64, from: f64, to: f64, ends: [Ends; 2]) -> Component {
@@ -2460,15 +2489,17 @@ impl OtherCylinder {
     fn new(cylinder: &Cylinder, ruled_axis: Vector) -> OtherCylinder {
         let frame = cylinder.frame();
         let axis = frame.z_direction();
-        let cosine = ruled_axis.dot(axis);
+        // The sine of the angle between the axes as a cross product: one
+        // less the squared cosine cancels at a small angle.
+        let normal = ruled_axis.cross(axis);
         OtherCylinder {
             origin: frame.origin(),
             x: frame.x_direction(),
             y: frame.y_direction(),
             axis,
             radius: cylinder.radius(),
-            across: ruled_axis - axis * cosine,
-            inverse_leading: 1.0 / (1.0 - cosine * cosine),
+            across: axis.cross(normal),
+            inverse_leading: 1.0 / normal.square_magnitude(),
         }
     }
 }
@@ -3210,11 +3241,10 @@ const MOST_GROWTH: f64 = 2.0;
 /// as far as it may.
 const STEP_MARGIN: f64 = 0.9;
 
-/// The most samples a component is fitted through. Where the quadrics cross
-/// at a small angle far from the origin, their curve's points are known
-/// only to a precision coarser than the fit's deviation: two cylinders
-/// whose axes meet at 2e-4 rad run 30 000 out and measure 5e-7 off on any
-/// segment, however short, so the splitting never ends (#305). Past the
+/// The most samples a component is fitted through. Where the curve's
+/// points are known only to a precision coarser than the fit's deviation,
+/// far from the origin for one, every segment measures too far off,
+/// however short, so the splitting never ends (#305). Past the
 /// budget the fit fails and the pair goes to the numeric search. The
 /// largest fits of the test suite take under 2 000.
 const MOST_SAMPLES: usize = 1 << 16;

@@ -1055,6 +1055,14 @@ impl SurfaceSurfaceIntersection {
         self
     }
 
+    /// The result as one found from samples, where it said it was complete.
+    pub(crate) fn into_sampled(mut self) -> Self {
+        if self.completeness.is_complete() {
+            self.completeness = Completeness::Sampled;
+        }
+        self
+    }
+
     /// The result with its curves, contact points and coincidence
     /// changed by `restrict`, its method and completeness kept: the
     /// intersection of two bases clipped to the ranges of trimmed surfaces.
@@ -1135,8 +1143,11 @@ impl SurfaceSurfaceIntersection {
     /// parameters of both, and a corner is a
     /// [contact point](Self::contact_points). This holds where the bases
     /// parametrize the surface alike, up to shifted, reversed or swapped
-    /// parameters; otherwise the patches are coincident when a 9 × 9 grid
-    /// of either has a point in the other (ADR 0039).
+    /// parameters, and for two planes whatever their frames, whose patches
+    /// touch at corners only when turned. Otherwise the patches are
+    /// coincident when a 9 × 9 grid of either has a point in the other, and
+    /// where none has the completeness is [`Completeness::Sampled`]
+    /// (ADR 0039).
     ///
     /// On the numeric path this is found from samples: every sample of
     /// each surface lies on the other, with the normals parallel. The

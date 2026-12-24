@@ -16,6 +16,8 @@ the Python distribution are versioned in lockstep.
   two trimmed curves already gave (#570).
 - `SurfaceProjection.signed_distance` in Python reads the side with the
   tolerance the point was projected with, not the default one (#569).
+- The Python wheels are built with link-time optimization: calls from
+  Python take 2 to 27% less time, the short ones gaining most.
 
 ### Fixed
 
@@ -75,6 +77,15 @@ the Python distribution are versioned in lockstep.
   of revolution, as on a cylinder, a cone or a torus (#587).
 - A meridian arc beside a pole of a large sphere was refused as off the
   sphere (#588).
+- Two coplanar faces turned by an angle are compared exactly: long narrow
+  ones that cross were reported apart, and complete. Where they only touch
+  the corner is a contact point. On other surfaces whose parameters do not
+  correspond, an overlap that is not found is reported `Sampled` (#589).
+- Two cylinders whose axes are between 1e-5 and 4e-4 rad apart keep their
+  closed form, in 4 ms where the numeric search took 110 (#590).
+- So does a small sphere on a very wide cylinder or cone (#591).
+- `Discretization[i]` in Python reads one point, where it built them all
+  (#592).
 
 ## [0.56.0] - 2026-12-24
 

@@ -12,7 +12,7 @@
 //! area; a span and a touch an edge; a touch in both directions a corner.
 
 use crate::geometry::curves::{Curve2D, Line2D, ParametricCurve, ParametricCurve2D};
-use crate::geometry::surfaces::{Restriction, UvCurveTo3DError};
+use crate::geometry::surfaces::{ElementarySurface, Restriction, UvCurveTo3DError};
 use crate::math::parameter_range::{nearest_end, representative};
 use crate::operations::intersect::results::IntersectionCurve;
 use crate::{Point, Point2D, Tolerance, Vector, Vector2D};
@@ -88,6 +88,56 @@ pub(super) fn shared(
                         tol,
                         &mut boundary,
                     )?;
+                }
+            }
+        }
+    }
+    Some(Shared::Boundary(boundary))
+}
+
+/// What two rectangles of one plane, their frames turned by any angle,
+/// share: a region with area when they reach more than the confusion
+/// distance into each other along every side direction of either (two
+/// convex figures are apart exactly when one of their sides' normals
+/// separates them), the corners of one on the other when they only touch,
+/// or nothing. `None` when a basis is no plane.
+pub(super) fn shared_by_turned_rectangles(
+    first: &Restriction<'_>,
+    second: &Restriction<'_>,
+    tol: Tolerance,
+) -> Option<Shared> {
+    let frame = |side: &Restriction<'_>| match side.basis.as_elementary()? {
+        ElementarySurface::Plane(plane) => Some(plane.frame()),
+        _ => None,
+    };
+    let frames = [frame(first)?, frame(second)?];
+    let points = [first, second].map(|side| corners(side).map(|[u, v]| side.basis.point_at(u, v)));
+    let origin = points[0][0];
+    let depth = frames
+        .iter()
+        .flat_map(|frame| [frame.x_direction(), frame.y_direction()])
+        .map(|direction| {
+            let [(low, high), (other_low, other_high)] = points.map(|corners| {
+                corners
+                    .iter()
+                    .map(|&corner| (corner - origin).dot(direction))
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), x| {
+                        (low.min(x), high.max(x))
+                    })
+            });
+            high.min(other_high) - low.max(other_low)
+        })
+        .fold(f64::INFINITY, f64::min);
+    if depth > tol.confusion {
+        return Some(Shared::Area);
+    }
+    let mut boundary = Boundary::default();
+    if depth >= -tol.confusion {
+        for (corners, other) in points.into_iter().zip([second, first]) {
+            for corner in corners {
+                let known = |point: &Point| point.distance(corner) <= tol.confusion;
+                if other.holds_point(corner, tol) && !boundary.corners.iter().any(known) {
+                    boundary.corners.push(corner);
                 }
             }
         }
