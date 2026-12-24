@@ -10,9 +10,9 @@ use crate::math::parameter_domain::ParameterDomain;
 use crate::operations::extrema::curve_curve::{flat_minimum, is_box_minimum};
 use crate::operations::extrema::curve_surface::whole_elementary_surface;
 use crate::operations::extrema::surface_search::{
-    Carried, Foot, Objective, Samples, above_rounding, closed_gap, collapsed_minimum, foot,
-    foot_at_parameters, holds_off_focus, inside, merge_basins, one_basin, outer_window, pair_scale,
-    probe_length, reference_parameters, seeds, surface_domains, surface_size,
+    Carried, Foot, Objective, Samples, WarmStart, above_rounding, closed_gap, collapsed_minimum,
+    foot, foot_at_parameters, holds_off_focus, inside, merge_basins, one_basin, outer_window,
+    pair_scale, probe_length, reference_parameters, seeds, surface_domains, surface_size,
 };
 use crate::operations::extrema::{Extremum, parameters_apart};
 use crate::operations::intersect::{Completeness, SurfaceSurfaceRegion};
@@ -506,6 +506,7 @@ where
                 second_samples.parameters[on_second],
             )
         })
+        .chain(search.reached_from_reference())
         .collect();
     merge_basins(
         found,
@@ -590,11 +591,11 @@ impl<A: ParametricSurface, B: ParametricSurface> Search<'_, A, B> {
     /// The minimum reached from the seed `(parameters, start)`, when it
     /// is one over the parameter boxes.
     fn refine(&self, parameters: [f64; 2], start: [f64; 2]) -> Option<SurfaceSurfaceExtremum> {
-        let mut warm = start;
+        let mut warm = WarmStart::new(start);
         let [u, v] = newton_min_2d(
             |u, v| {
-                let (extremum, objective, ..) = self.local([u, v], warm);
-                warm = extremum.second_parameter_array();
+                let (extremum, objective, ..) = self.local([u, v], warm.parameters);
+                warm.follow(extremum.distance, extremum.second_parameter_array());
                 objective
             },
             parameters,
@@ -606,7 +607,14 @@ impl<A: ParametricSurface, B: ParametricSurface> Search<'_, A, B> {
         if !parameters.iter().all(|x| x.is_finite()) {
             return None;
         }
-        let (extremum, (_, gradient, hessian), speeds, found) = self.local(parameters, warm);
+        let (extremum, (_, gradient, hessian), speeds, found) =
+            self.local(parameters, warm.parameters);
+        if !extremum.distance.is_finite() {
+            return None;
+        }
+        if let Some(contact) = self.closed(&extremum) {
+            return Some(contact);
+        }
         let residual = extremum.first_point - extremum.second_point;
         let on_first = collapsed_minimum(
             self.first,
@@ -619,7 +627,6 @@ impl<A: ParametricSurface, B: ParametricSurface> Search<'_, A, B> {
             let bounds = self.first_domains.map(ParameterDomain::bounds);
             is_box_minimum(parameters, gradient, hessian, speeds, bounds, self.tol)
         });
-        let finite = extremum.distance.is_finite();
         let on_second = found.is_minimum(self.second, self.second_domains, self.tol);
         let holds = !found.is_degenerate() || {
             let length = probe_length(self.tol, self.scale);
@@ -645,12 +652,12 @@ impl<A: ParametricSurface, B: ParametricSurface> Search<'_, A, B> {
             surface_minimum_holds_at_seams(self.first, first, e.second_point, self.tol)
                 && surface_minimum_holds_at_seams(self.second, second, e.first_point, self.tol)
         };
-        (finite && on_first && on_second && holds && at_seams())
-            .then(|| self.closed(&extremum).unwrap_or(extremum))
+        (on_first && on_second && holds && at_seams()).then_some(extremum)
     }
 
-    /// The meeting point a minimum lies next to, when the gap between the
-    /// surfaces closes from it (see `closed_gap`).
+    /// The meeting point the search stopped next to, when the gap between
+    /// the surfaces closes from there (see `closed_gap`). A meeting point is
+    /// a minimum whatever the derivatives say where the search stopped.
     fn closed(&self, e: &SurfaceSurfaceExtremum) -> Option<SurfaceSurfaceExtremum> {
         let ([u1, v1], [u2, v2]) = (e.first_parameter_array(), e.second_parameter_array());
         let [u1, v1, u2, v2] = closed_gap(

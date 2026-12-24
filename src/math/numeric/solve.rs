@@ -197,7 +197,8 @@ pub(crate) fn newton_min_2d(
             Some((lo, hi)) => !((x[i] <= lo && g[i] > 0.0) || (x[i] >= hi && g[i] < 0.0)),
             None => true,
         });
-        let d = newton_direction(g, h, free);
+        let room = [0, 1].map(|i| reach(x[i], bounds[i]));
+        let d = newton_direction(g, h, free, room);
         let mut alpha = 1.0;
         let mut accepted = false;
         for _ in 0..40 {
@@ -263,7 +264,8 @@ pub(crate) fn newton_min_1d(
         if pinned {
             break;
         }
-        let d = -g / curvature(h, g);
+        let (down, up) = reach(x, bounds);
+        let d = (-g / curvature(h, g)).clamp(down, up);
         let mut alpha = 1.0;
         let mut accepted = false;
         for _ in 0..40 {
@@ -311,6 +313,20 @@ fn flat_band(f: f64) -> f64 {
     8.0 * f64::EPSILON * f.abs().max(f64::MIN_POSITIVE)
 }
 
+/// How far a step from `x` may go, down and up: to the bounds, and at most
+/// half the way between them. A longer one could land on the far end of a
+/// closed shape, on the point it left; read as progress for the last digit
+/// of `f`, it would leave the search held there. The reach to a bound is
+/// past it by a rounding, so that the projection lands on it exactly.
+fn reach(x: f64, bounds: Option<(f64, f64)>) -> (f64, f64) {
+    let Some((lo, hi)) = bounds else {
+        return (f64::NEG_INFINITY, f64::INFINITY);
+    };
+    let half = 0.5 * (hi - lo);
+    let past = 1.0 + 4.0 * f64::EPSILON;
+    (((lo - x) * past).max(-half), ((hi - x) * past).min(half))
+}
+
 /// Descent direction `-(H + mu D)^{-1} g` restricted to the `free`
 /// parameters (zero on the others), with `mu` the smallest shift making
 /// the reduced Hessian safely positive definite (`0` when it already is).
@@ -318,7 +334,16 @@ fn flat_band(f: f64) -> f64 {
 /// measured on the Hessian scaled to a unit diagonal: two parameters in
 /// different units (an angle and a length) keep the same step whatever
 /// the size of the curves. A zero diagonal entry falls back to `D = I`.
-fn newton_direction(g: [f64; 2], h: [[f64; 2]; 2], free: [bool; 2]) -> [f64; 2] {
+///
+/// A step out of `room` (see [`reach`]) is replaced by the
+/// step to the lowest point of the same quadratic model on the box (see
+/// [`step_to_a_side`]).
+fn newton_direction(
+    g: [f64; 2],
+    h: [[f64; 2]; 2],
+    free: [bool; 2],
+    room: [(f64, f64); 2],
+) -> [f64; 2] {
     match free {
         [true, true] => {
             let (a, b, c) = (h[0][0], 0.5 * (h[0][1] + h[1][0]), h[1][1]);
@@ -336,11 +361,70 @@ fn newton_direction(g: [f64; 2], h: [[f64; 2]; 2], free: [bool; 2]) -> [f64; 2] 
             let mu = if lo > floor { 0.0 } else { floor - lo };
             let (a, c) = (a + mu * scale_a, c + mu * scale_c);
             let det = a * c - b * b;
-            [-(c * g[0] - b * g[1]) / det, -(a * g[1] - b * g[0]) / det]
+            let d = [-(c * g[0] - b * g[1]) / det, -(a * g[1] - b * g[0]) / det];
+            let within = |i: usize| room[i].0 <= d[i] && d[i] <= room[i].1;
+            if within(0) && within(1) {
+                d
+            } else {
+                step_to_a_side(g, [a, b, c], d, room)
+            }
         }
-        [true, false] => [-g[0] / curvature(h[0][0], g[0]), 0.0],
-        [false, true] => [0.0, -g[1] / curvature(h[1][1], g[1])],
+        [true, false] => [
+            (-g[0] / curvature(h[0][0], g[0])).clamp(room[0].0, room[0].1),
+            0.0,
+        ],
+        [false, true] => [
+            0.0,
+            (-g[1] / curvature(h[1][1], g[1])).clamp(room[1].0, room[1].1),
+        ],
         [false, false] => [0.0, 0.0],
+    }
+}
+
+/// The step to the lowest point of the model `g·d + d·H d / 2` on a box
+/// that its free minimum `d` lies out of, `H` positive definite with the
+/// entries `[a, b, c]`. That point is on a side `d` lies beyond: one
+/// parameter goes to its bound, and the other to its best value there.
+///
+/// Holding the first at its bound and leaving the second at its value in
+/// `d` is no descent where the two are coupled, along a valley oblique to
+/// the parameters: the line search then cuts the step to almost nothing,
+/// and the search crawls along the bound without arriving.
+fn step_to_a_side(
+    g: [f64; 2],
+    [a, b, c]: [f64; 3],
+    d: [f64; 2],
+    room: [(f64, f64); 2],
+) -> [f64; 2] {
+    let diagonal = [a, c];
+    let model = |d: [f64; 2]| {
+        g[0] * d[0] + g[1] * d[1] + 0.5 * (a * d[0] * d[0] + c * d[1] * d[1]) + b * d[0] * d[1]
+    };
+    let on_side = |i: usize| {
+        let (low, high) = room[i];
+        let side = if d[i] < low {
+            low
+        } else if d[i] > high {
+            high
+        } else {
+            return None;
+        };
+        let j = 1 - i;
+        let mut step = [0.0; 2];
+        step[i] = side;
+        step[j] = (-(g[j] + b * side) / diagonal[j]).clamp(room[j].0, room[j].1);
+        Some(step)
+    };
+    match (on_side(0), on_side(1)) {
+        (Some(p), Some(q)) => {
+            if model(q) < model(p) {
+                q
+            } else {
+                p
+            }
+        }
+        (Some(step), None) | (None, Some(step)) => step,
+        (None, None) => d,
     }
 }
 

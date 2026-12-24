@@ -290,6 +290,37 @@ pub(crate) struct Foot {
     free: [bool; 2],
 }
 
+/// Where the outer search starts its next foot from: the foot of the closest
+/// pair it has read. A trial step the search turns down may put its foot on
+/// another part of the surface; started from there, the feet of the steps
+/// after it would stay on that part, and the minimum be lost.
+pub(crate) struct WarmStart {
+    /// The surface parameters to start from.
+    pub(crate) parameters: [f64; 2],
+    /// The distance of the pair they come from.
+    distance: f64,
+}
+
+impl WarmStart {
+    /// Starts from the seed's surface parameters.
+    pub(crate) fn new(parameters: [f64; 2]) -> Self {
+        WarmStart {
+            parameters,
+            distance: f64::INFINITY,
+        }
+    }
+
+    /// Reads a pair at `distance` with its foot at `parameters`.
+    pub(crate) fn follow(&mut self, distance: f64, parameters: [f64; 2]) {
+        if distance <= self.distance {
+            *self = WarmStart {
+                parameters,
+                distance,
+            };
+        }
+    }
+}
+
 /// Half the squared distance from `point` to the surface at `(u, v)`, with
 /// its gradient and Hessian, and the surface's point and first
 /// derivatives.
@@ -363,25 +394,17 @@ pub(crate) fn foot_at_parameters<S: ParametricSurface>(
     }
 }
 
-/// The bounds a Newton minimisation from `start` is held to: the domain's
-/// bounds, or a period on either side of the start in a periodic
-/// direction. Where a parameter collapses (a sphere's pole, where the
-/// angle around it does not move the point), the Newton step along it is
-/// unbounded; held to its window, the parameter keeps its precision. A
-/// result held at the window's edge is no minimum: the box test reads the
-/// domain's own bounds.
+/// The bounds a Newton minimisation from `start` is held to (see
+/// [`ParameterDomain::search_window`]).
 pub(crate) fn search_bounds(
     domains: [ParameterDomain; 2],
     start: [f64; 2],
 ) -> [Option<(f64, f64)>; 2] {
-    [0, 1].map(|i| match domains[i] {
-        ParameterDomain::Periodic { period, .. } => Some((start[i] - period, start[i] + period)),
-        domain => domain.bounds(),
-    })
+    [0, 1].map(|i| domains[i].search_window(start[i]))
 }
 
 /// The bounds the outer minimisation from `start` along one parameter is
-/// held to: `search_bounds`' for a periodic or finite one; for an
+/// held to: the search window of a periodic or finite one; for an
 /// unbounded one, the stretch within [`SEED_REACH`] configuration `scale`s
 /// of the start at its `speed`, as far as the seeds reach. Along a valley
 /// in an unbounded direction the gradient is rounding alone and the Newton
@@ -395,9 +418,7 @@ pub(crate) fn outer_window(
     scale: f64,
 ) -> Option<(f64, f64)> {
     match domain {
-        ParameterDomain::Periodic { period, .. } => Some((start - period, start + period)),
-        ParameterDomain::Interval(..) if domain.is_finite() => domain.bounds(),
-        ParameterDomain::Interval(lo, hi) => {
+        ParameterDomain::Interval(lo, hi) if !domain.is_finite() => {
             let reach = SEED_REACH * scale / speed;
             if reach.is_finite() && reach > 0.0 {
                 Some((lo.max(start - reach), hi.min(start + reach)))
@@ -405,6 +426,7 @@ pub(crate) fn outer_window(
                 domain.bounds()
             }
         }
+        _ => domain.search_window(start),
     }
 }
 

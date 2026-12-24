@@ -730,7 +730,8 @@ where
         rounding,
         same_points,
     ) {
-        let t = dom.wrap(newton_min_1d(|t| local(t).0, seeds[k], bounds, 1e-14, 100));
+        let window = dom.search_window(seeds[k]);
+        let t = dom.wrap(newton_min_1d(|t| local(t).0, seeds[k], window, 1e-14, 100));
         let ((_, g, h), speed) = local(t);
         let optimal = is_box_minimum(
             [t, 0.0],
@@ -1080,7 +1081,8 @@ where
     let bounds = [da.bounds(), db.bounds()];
     let mut found = Vec::new();
     for seed in seeds {
-        let [s, t] = newton_min_2d(|s, t| local(s, t).0, seed, bounds, 1e-14, 100);
+        let window = [da.search_window(seed[0]), db.search_window(seed[1])];
+        let [s, t] = newton_min_2d(|s, t| local(s, t).0, seed, window, 1e-14, 100);
         let (s, t) = (da.wrap(s), db.wrap(t));
         let ((_, g, h), speed) = local(s, t);
         if s.is_finite() && t.is_finite() && is_box_minimum([s, t], g, h, speed, bounds, tol) {
@@ -1255,7 +1257,13 @@ pub(crate) fn closest_from<C: ParametricCurve>(
             first.dot(first) - r.dot(second),
         )
     };
-    let u = domain.wrap(newton_min_1d(objective, start, domain.bounds(), 1e-14, 100));
+    let u = domain.wrap(newton_min_1d(
+        objective,
+        start,
+        domain.search_window(start),
+        1e-14,
+        100,
+    ));
     (u, curve.point_at(u))
 }
 
