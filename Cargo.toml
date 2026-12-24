@@ -86,6 +86,12 @@ harness = false
 name = "curve_offset_2d"
 harness = false
 
+# The Python wheels: the bindings call the kernel across crates, which
+# inlines nothing without link-time optimization. 2 to 27% faster from Python.
+[profile.release]
+codegen-units = 1
+lto = "fat"
+
 # The instruction budget in benches/budget.tsv depends on codegen. These
 # settings are cargo's defaults for release, written out so that a change to
 # the defaults cannot move the counts.
