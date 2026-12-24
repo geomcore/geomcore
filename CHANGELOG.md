@@ -9,6 +9,12 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+### Changed
+
+- The distance search between surfaces, or a curve and a surface, makes one
+  search from a sphere's pole or a cone's apex, where it made one per
+  sample of it (#609).
+
 ### Fixed
 
 - `extrema` and `minimum_distance` between two faces, or a curve and a

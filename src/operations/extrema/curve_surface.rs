@@ -19,7 +19,7 @@ use crate::operations::extrema::curve_curve::{
 use crate::operations::extrema::surface_search::{
     Carried, Foot, Samples, WarmStart, above_rounding, closed_gap, foot, foot_at_parameters,
     holds_off_focus, inside, merge_basins, one_basin, outer_window, pair_scale, probe_length,
-    reference_parameters, surface_domains, surface_size,
+    reference_parameters, start_towards, surface_domains, surface_size,
 };
 use crate::operations::extrema::{Extremum, parameters_apart};
 use crate::operations::intersect::{Completeness, CurveSurfaceRegion};
@@ -460,7 +460,12 @@ where
             surface,
             surface_domains,
             point,
-            surface_samples.parameters[nearest],
+            start_towards(
+                surface,
+                surface_domains,
+                surface_samples.parameters[nearest],
+                point,
+            ),
         );
         (foot.point.distance(point), foot.parameters)
     });
@@ -468,17 +473,25 @@ where
         let (nearest, distance) = curve_samples.nearest(point);
         (distance, nearest)
     });
-    let seeds = from_curve
+    let from_surface = from_surface.into_iter().map(|(on_surface, on_curve)| {
+        let parameters = surface_samples.parameters[on_surface];
+        let towards = curve_samples.points[on_curve];
+        (
+            on_curve,
+            start_towards(surface, surface_domains, parameters, towards),
+        )
+    });
+    let mut starts: Vec<(usize, [f64; 2])> = Vec::new();
+    for start in from_curve.into_iter().chain(from_surface) {
+        if !starts.contains(&start) {
+            starts.push(start);
+        }
+    }
+    let mut found: Vec<CurveSurfaceExtremum> = starts
         .into_iter()
-        .map(|(on_curve, start)| (curve_samples.parameters[on_curve][0], start))
-        .chain(from_surface.into_iter().map(|(on_surface, on_curve)| {
-            (
-                curve_samples.parameters[on_curve][0],
-                surface_samples.parameters[on_surface],
-            )
-        }));
-    let mut found: Vec<CurveSurfaceExtremum> = seeds
-        .filter_map(|(t, start)| search.refine(t, start))
+        .filter_map(|(on_curve, on_surface)| {
+            search.refine(curve_samples.parameters[on_curve][0], on_surface)
+        })
         .collect();
     // Shapes that meet come no closer; for others the reference is one more
     // start, already searched from for the representative of a minimum.

@@ -1,5 +1,6 @@
 use super::*;
 use crate::{Plane, Sphere};
+use std::f64::consts::{FRAC_PI_2, TAU};
 
 const TOL: Tolerance = Tolerance::DEFAULT;
 
@@ -60,4 +61,24 @@ fn seeds_come_from_both_operands() {
         .min_by(|p, q| p.0.distance(p.1).total_cmp(&q.0.distance(q.1)))
         .unwrap();
     assert!(nearest.0.x > 0.8 && nearest.1.x < 4.2);
+}
+
+#[test]
+fn test_a_start_on_a_pole_leaves_it_towards_the_other_shape() {
+    let sphere = Sphere::new(Point::ORIGIN, 1.0).unwrap();
+    let domains = surface_domains(&sphere);
+    let towards = Point::new(-0.5, 5.0, 0.0);
+    for pole in [-FRAC_PI_2, FRAC_PI_2] {
+        for k in 0..24 {
+            let u = f64::from(k) * TAU / 24.0;
+            // Every sample of the pole shares one start, on the meridian of y.
+            let start = start_towards(&sphere, domains, [u, pole], towards);
+            assert_eq!(start, [FRAC_PI_2, pole]);
+        }
+    }
+    // Elsewhere the start is the sample.
+    assert_eq!(
+        start_towards(&sphere, domains, [1.0, 0.3], towards),
+        [1.0, 0.3]
+    );
 }

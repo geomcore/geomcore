@@ -12,7 +12,8 @@ use crate::operations::extrema::curve_surface::whole_elementary_surface;
 use crate::operations::extrema::surface_search::{
     Carried, Foot, Objective, Samples, WarmStart, above_rounding, closed_gap, collapsed_minimum,
     foot, foot_at_parameters, holds_off_focus, inside, merge_basins, one_basin, outer_window,
-    pair_scale, probe_length, reference_parameters, seeds, surface_domains, surface_size,
+    pair_scale, probe_length, reference_parameters, seeds, start_towards, surface_domains,
+    surface_size,
 };
 use crate::operations::extrema::{Extremum, parameters_apart};
 use crate::operations::intersect::{Completeness, SurfaceSurfaceRegion};
@@ -498,14 +499,25 @@ where
         reference_pair: OnceCell::new(),
         reached_from_reference: OnceCell::new(),
     };
-    let mut found: Vec<SurfaceSurfaceExtremum> = seeds(&first_samples, &second_samples)
+    let mut starts: Vec<[[f64; 2]; 2]> = Vec::new();
+    for (i, j) in seeds(&first_samples, &second_samples) {
+        let (on_first, on_second) = (first_samples.points[i], second_samples.points[j]);
+        let start = [
+            start_towards(first, first_domains, first_samples.parameters[i], on_second),
+            start_towards(
+                second,
+                second_domains,
+                second_samples.parameters[j],
+                on_first,
+            ),
+        ];
+        if !starts.contains(&start) {
+            starts.push(start);
+        }
+    }
+    let mut found: Vec<SurfaceSurfaceExtremum> = starts
         .into_iter()
-        .filter_map(|(on_first, on_second)| {
-            search.refine(
-                first_samples.parameters[on_first],
-                second_samples.parameters[on_second],
-            )
-        })
+        .filter_map(|[on_first, on_second]| search.refine(on_first, on_second))
         .collect();
     // Shapes that meet come no closer; for others the reference is one more
     // start, already searched from for the representative of a minimum.

@@ -137,7 +137,7 @@ pub(crate) fn pair_scale(
 /// points and the grid they form.
 pub(crate) struct Samples {
     pub(crate) parameters: Vec<[f64; 2]>,
-    points: Vec<Point>,
+    pub(crate) points: Vec<Point>,
     shape: [usize; 2],
     wrap: [bool; 2],
 }
@@ -450,6 +450,19 @@ pub(crate) fn collapsed_minimum<S: ParametricSurface>(
     residual: Vector,
     tol: Tolerance,
 ) -> Option<bool> {
+    let mut ways = ways_out(surface, domains, parameters)?;
+    Some(ways.all(|(_, along)| residual.dot(along) >= -tol.confusion * along.magnitude()))
+}
+
+/// The ways into a surface from a point where one parameter collapses, or
+/// `None` where none does: at a spread of values of the collapsed
+/// parameter, the parameters there and the other parameter's derivative,
+/// turned into the surface at a bound and both ways inside the domain.
+fn ways_out<S: ParametricSurface>(
+    surface: &S,
+    domains: [ParameterDomain; 2],
+    parameters: [f64; 2],
+) -> Option<impl Iterator<Item = ([f64; 2], Vector)> + '_> {
     let (_, first) = surface.first_derivatives(parameters[0], parameters[1]);
     let collapsed =
         (0..2).find(|&a| first[a].magnitude() <= COLLAPSED * first[1 - a].magnitude())?;
@@ -463,22 +476,37 @@ pub(crate) fn collapsed_minimum<S: ParametricSurface>(
         _ => vec![parameters[collapsed]],
     };
     let position = parameters[other];
-    let (at_low, at_high) = match domains[other].bounds() {
-        Some((lo, hi)) => (position <= lo, position >= hi),
-        None => (false, false),
+    let sides: &[f64] = match domains[other].bounds() {
+        Some((lo, _)) if position <= lo => &[1.0],
+        Some((_, hi)) if position >= hi => &[-1.0],
+        _ => &[1.0, -1.0],
     };
-    Some(spread.into_iter().all(|w| {
+    Some(spread.into_iter().flat_map(move |w| {
         let mut at = parameters;
         at[collapsed] = w;
         let along = surface.derivative(at[0], at[1], (other == 0) as u32, (other == 1) as u32);
-        let rate = residual.dot(along);
-        let slack = tol.confusion * along.magnitude();
-        match (at_low, at_high) {
-            (true, _) => rate >= -slack,
-            (_, true) => rate <= slack,
-            _ => rate.abs() <= slack,
-        }
+        sides.iter().map(move |&side| (at, along * side))
     }))
+}
+
+/// Where to start a search at `parameters` towards the point `towards`:
+/// there, or, where a parameter collapses, at the value of it whose way
+/// into the surface comes closest to `towards`. The search cannot turn
+/// around such a point by itself: the collapsed parameter has no gradient.
+/// The samples of a grid that lie on the point then share one start.
+pub(crate) fn start_towards<S: ParametricSurface>(
+    surface: &S,
+    domains: [ParameterDomain; 2],
+    parameters: [f64; 2],
+    towards: Point,
+) -> [f64; 2] {
+    let Some(ways) = ways_out(surface, domains, parameters) else {
+        return parameters;
+    };
+    let gap = surface.point_at(parameters[0], parameters[1]) - towards;
+    ways.map(|(at, along)| (at, gap.dot(along)))
+        .min_by(|x, y| x.1.total_cmp(&y.1))
+        .map_or(parameters, |(at, _)| at)
 }
 
 /// Whether a minimum at `distance` whose foot is degenerate (see

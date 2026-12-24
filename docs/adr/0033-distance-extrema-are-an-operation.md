@@ -87,5 +87,6 @@ On random bounded faces with rounded coordinates, 41 of about 162,000 pairs came
 - **The projection starts from that of the closest pair read so far**, not from that of the last trial step, which may lie on another part of the surface.
 - **A contact is closed before the tests of a minimum.** A meeting point is a minimum whatever the derivatives say where the search stopped.
 - **The reference parameters are one more start** where the search found no contact. The search from there was already made to name the member of a valley to report, and a closer minimum it reached was thrown away. Shapes that meet come no closer, so they do not pay for it.
+- **A start on a collapsed point leaves it towards the other shape** (`start_towards`). Every sample of a sphere's pole is the same point, and each made its own search, from a parameter that has no gradient there; most gave up. They now start on the meridian that comes closest to the other shape, and equal starts are searched once: on a B-spline surface against whole spheres, an eighth of the evaluations.
 
 **Left as it is.** About one pair in 40,000 has no seed near its closest minimum, mostly two minima on the borders closer together than the samples. The search is a sampled one and says so; a denser grid would cost every pair more for these.
