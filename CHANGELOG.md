@@ -9,6 +9,13 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+### Fixed
+
+- Two trimmed surfaces that cross along a line, parabola or hyperbola
+  could be reported as not meeting, marked complete: the curve was cut
+  short beside a long box before entering it. Two rectangles crossing
+  near a corner are the everyday case (#612).
+
 ### Changed
 
 - The distance search between surfaces, or a curve and a surface, makes one
