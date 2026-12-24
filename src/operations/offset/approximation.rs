@@ -19,7 +19,7 @@
 use super::{CurveOffset2D, CurveOffset2DError};
 use crate::geometry::approximation::hermite_spans::{
     Breakpoint, HIGH_ORDER, Jet, LOW_ORDER, MAXIMUM_SPAN_COUNT, SAMPLES_PER_SPAN, SpanSource,
-    bezier_point, degree, factorial, hermite_poles, joined_2d, knots_between, sampled_spans,
+    bezier_point, degree, factorial, hermite_poles, joined_2d, sampled_spans,
     sampled_spans_of_fewest_poles,
 };
 use crate::geometry::curves::{BSplineCurve2D, ParametricCurve2D};
@@ -248,15 +248,8 @@ impl<C: ParametricCurve2D + ?Sized> SpanSource for OffsetSource<'_, C> {
     }
 
     fn knots(&self, first: f64, last: f64) -> Vec<(f64, u32)> {
-        self.spline.map_or_else(Vec::new, |spline| {
-            knots_between(
-                spline.degree(),
-                spline.knots(),
-                spline.multiplicities(),
-                first,
-                last,
-            )
-        })
+        self.spline
+            .map_or_else(Vec::new, |spline| spline.knots_inside(first, last))
     }
 
     fn breakpoint(&self, t: f64) -> Result<Breakpoint, Self::Error> {

@@ -13,7 +13,7 @@
 use super::{CurveBasis, CurveTier};
 use crate::Tolerance;
 use crate::base::tier::operations::VectorOperations;
-use crate::math::parameter_range::{nearest_end, representative};
+use crate::math::parameter_range::into_range;
 use crate::operations::intersect::GenericCurveCurveHit;
 
 /// The most halvings of the golden-section search: its bracket shrinks by
@@ -45,13 +45,6 @@ pub(super) fn lies_on_both<P: CurveTier>(
 ) -> bool {
     let confusion = point_confusion(point, tol);
     point.distance(on_first) <= confusion && point.distance(on_second) <= confusion
-}
-
-/// `parameter` in `range`: its representative there, else the nearest
-/// end.
-fn into_range(parameter: f64, range: (f64, f64), period: Option<f64>) -> f64 {
-    representative(parameter, range, period)
-        .unwrap_or_else(|| nearest_end(parameter, range, period))
 }
 
 /// The hit at `start` on the first curve moved to where the curves come

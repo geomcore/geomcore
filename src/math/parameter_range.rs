@@ -160,6 +160,14 @@ pub(crate) fn representative(
     (shifted <= range.1).then_some(shifted)
 }
 
+/// `parameter` in `range`: its representative there, else the nearest
+/// end.
+#[inline]
+pub(crate) fn into_range(parameter: f64, range: (f64, f64), period: Option<f64>) -> f64 {
+    representative(parameter, range, period)
+        .unwrap_or_else(|| nearest_end(parameter, range, period))
+}
+
 /// The representative in `range` of a point at `parameter`, or `None`
 /// when the point lies farther than `tol.confusion` in space beyond the
 /// range.

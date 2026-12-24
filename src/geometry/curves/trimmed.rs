@@ -16,7 +16,7 @@ use crate::geometry::curves::{RangeOperations, ReversibleCurve};
 use crate::math::bspline::curve as bspline_math;
 use crate::math::parameter_range::representative;
 use crate::math::parameter_range::{ParameterRange, RangeError};
-use crate::operations::projection::{CurveProjection, grows_inward, snap_distance};
+use crate::operations::projection::{CurveProjection, end_minima, grows_inward, snap_distance};
 use crate::{BSplineSplitError, Continuity, Frame, Frame2D, Point, Point2D, Tolerance, Vector};
 use crate::{TransformError, Transformable};
 use std::f64::consts::TAU;
@@ -132,12 +132,14 @@ fn trimmed_range_error(error: RangeError) -> TrimmedCurveConstructionError {
 /// ascending distance. On a tie the interior extremum wins, and an end at
 /// the parameter of a kept extremum is dropped. `end_minimum` builds the
 /// projection at an end parameter, `None` where the distance falls from
-/// it into the range.
+/// it into the range; the ends of a `closed` curve are one point (see
+/// [`end_minima`]).
 fn restrict<P: TierPoint>(
     extrema: Vec<CurveProjection<P>>,
     (first, last): (f64, f64),
     period: Option<f64>,
     end_minimum: impl Fn(f64) -> Option<CurveProjection<P>>,
+    closed: impl FnOnce() -> bool,
     tol: Tolerance,
 ) -> Vec<CurveProjection<P>> {
     let mut out: Vec<CurveProjection<P>> = extrema
@@ -147,13 +149,18 @@ fn restrict<P: TierPoint>(
                 .map(|parameter| CurveProjection { parameter, ..e })
         })
         .collect();
-    for t in [first, last] {
-        let same =
-            |e: &CurveProjection<P>| (e.parameter - t).abs() <= tol.parametric * (1.0 + t.abs());
-        if !out.iter().any(same)
-            && let Some(end) = end_minimum(t)
-        {
-            out.push(end);
+    let ends = [first, last].map(end_minimum);
+    let minima = end_minima([ends[0].is_some(), ends[1].is_some()], closed);
+    let kept_at = |t: f64| {
+        out.iter()
+            .any(|e| (e.parameter - t).abs() <= tol.parametric * (1.0 + t.abs()))
+    };
+    let kept = [kept_at(first), kept_at(last)];
+    // An extremum kept at the last end of a closed curve is its first end.
+    let seam_kept = minima == [true, false] && ends[1].is_some() && kept[1];
+    for (index, end) in ends.into_iter().enumerate() {
+        if minima[index] && !kept[index] && !seam_kept {
+            out.extend(end);
         }
     }
     out.sort_by(|x, y| x.distance.total_cmp(&y.distance));
@@ -774,7 +781,7 @@ impl_for_both_tiers_over_basis! {
                 let foot = self.basis.point_at(t);
                 let along = self.basis.derivative(t, 1);
                 let inward = if t == self.first { along } else { -along };
-                grows_inward(foot - point, inward).then(|| CurveProjection {
+                grows_inward(foot - point, inward, || self.basis.derivative(t, 2)).then(|| CurveProjection {
                     parameter: t,
                     point: foot,
                     distance: snap_distance(foot.distance(point), tol.confusion),
@@ -785,6 +792,7 @@ impl_for_both_tiers_over_basis! {
                 (self.first, self.last),
                 self.basis.period(),
                 end_minimum,
+                || self.is_closed(tol),
                 tol,
             )
         }

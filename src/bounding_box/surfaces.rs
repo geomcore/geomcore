@@ -38,6 +38,32 @@ fn centered(center: Point, half: [f64; 3]) -> BoundingBox {
     )
 }
 
+/// The box of the patch of `surface` over `u_range` and `v_range` from the
+/// control points of its exact rational B-spline, which hold it; for an
+/// offset surface that of its basis's patch enlarged by the distance; the
+/// whole surface's for a B-spline or Bézier surface, or for a patch that
+/// does not convert.
+pub(crate) fn patch_box(
+    surface: &(impl ParametricSurface + HasBoundingBox),
+    u_range: (f64, f64),
+    v_range: (f64, f64),
+) -> Option<BoundingBox> {
+    if let Some(offset) = surface.as_offset() {
+        let basis = patch_box(offset.basis(), u_range, v_range)?;
+        return Some(basis.enlarged(offset.distance().abs()));
+    }
+    let patch = if let Some(elementary) = surface.as_elementary() {
+        elementary.to_bspline_patch(u_range, v_range).ok()
+    } else if let Some(extrusion) = surface.as_extrusion() {
+        extrusion.to_bspline_patch(u_range, v_range).ok()
+    } else if let Some(revolution) = surface.as_revolution() {
+        revolution.to_bspline_patch(u_range, v_range).ok()
+    } else {
+        None
+    };
+    patch.map_or_else(|| surface.bounding_box(), |patch| patch.bounding_box())
+}
+
 /// The box of the patch of `surface` over `u_range` and `v_range`, each
 /// side within `tol.confusion` of the patch, or `None` for a basis of no
 /// kind below or a patch that does not convert:
@@ -52,7 +78,10 @@ fn centered(center: Point, half: [f64; 3]) -> BoundingBox {
 ///   ([`extrusion_patch_box`]);
 /// - a revolution surface's from the tight boxes of finitely many
 ///   meridians, or by branch and bound on its exact B-spline patch when
-///   the profile is skew to the axis ([`revolution_patch_box`]).
+///   the profile is skew to the axis ([`revolution_patch_box`]);
+/// - an offset surface's from its basis's patch, enlarged by the distance:
+///   it holds the patch, each side within the distance of it, as
+///   [`OffsetSurface::tight_bounding_box`].
 pub(crate) fn tight_patch_box(
     surface: &impl ParametricSurface,
     u_range: (f64, f64),
@@ -70,6 +99,9 @@ pub(crate) fn tight_patch_box(
         Some(extrusion_patch_box(extrusion, u_range, v_range, tol))
     } else if let Some(revolution) = surface.as_revolution() {
         revolution_patch_box(revolution, u_range, v_range, tol)
+    } else if let Some(offset) = surface.as_offset() {
+        let basis = tight_patch_box(offset.basis(), u_range, v_range, tol)?;
+        Some(basis.enlarged(offset.distance().abs()))
     } else {
         None
     }

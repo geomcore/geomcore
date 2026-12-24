@@ -41,6 +41,20 @@ the Python distribution are versioned in lockstep.
   whole turn of a circle, a clamped spline whose ends meet) gave the
   minimum at its seam twice, or gave the seam as a minimum where the
   distance falls on across it (#575).
+- The closest point on the boundary of a trimmed surface could be another
+  than the closest where a side has many features (#576).
+- A flat arc far from the origin was taken for a line by the curve extrema,
+  which lost its crossings, as did `intersect_curve_curve` (#577).
+- A corner of a periodic B-spline was not seen by `offset`,
+  `uv_curve_to_3d_within` and `curve_3d_to_uv_within` in a range across the
+  spline's seam: the offset came back smooth there (#578).
+- A bounded patch of an offset surface has a bounding box, also when the
+  surface itself is unbounded (#579).
+- `extrema` from a point gave the farthest point as a minimum where it lies
+  at a knot of a B-spline or at an end of a bounded curve; a periodic
+  B-spline evaluated at NaN gave its first point (#580).
+- A plane through the axis of a nearly flat cone, as a revolution surface,
+  gives both of its generators (#581).
 - Surfaces answer some queries as curves do (#569): a surface trimmed to a
   whole turn is closed; its continuity is that of the part it keeps;
   projecting a point that is not a number onto a B-spline surface gives an

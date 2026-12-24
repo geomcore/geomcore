@@ -252,6 +252,31 @@ fn test_plane_through_the_axis_cuts_both_halves() {
 }
 
 #[test]
+fn test_plane_through_the_axis_of_an_unbounded_profile_cuts_each_half_once() {
+    let axis = Axis::new(Point::ORIGIN, Vector::Z).unwrap();
+    let cutter = plane((0.0, 0.0, 0.0), Vector::Y);
+    let generator = |slope: f64| -> Curve {
+        Line::new(Point::ORIGIN, Vector::new(1.0, 0.0, slope))
+            .unwrap()
+            .into()
+    };
+    let parabola = Parabola::new(Point::ORIGIN, Vector::Y, Vector::Z, 1.0).unwrap();
+    // The generators of a cone within confusion of flat a unit away part
+    // by more farther out: two lines.
+    for (profile, count) in [
+        (generator(1.0), 2),
+        (generator(4e-8), 2),
+        (generator(0.0), 1),
+        (parabola.into(), 1),
+    ] {
+        let surface = RevolutionSurface::new(profile, axis).unwrap();
+        let result = surface.intersect(&cutter, TOL);
+        assert_eq!(result.method(), IntersectionMethod::Exact);
+        assert_eq!(result.curves().len(), count, "{surface:?}");
+    }
+}
+
+#[test]
 fn test_other_positions_march() {
     let oblique = torus().intersect(&plane((0.0, 0.0, 0.0), Vector::new(0.0, 1.0, 1.0)), TOL);
     assert_eq!(oblique.method(), IntersectionMethod::Numeric);

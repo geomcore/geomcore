@@ -399,7 +399,8 @@ pub trait PointExtrema2D: ParametricCurve2D {
     /// The local minima of the distance from `point`, and only those, on
     /// the curve's own domain, ordered by ascending distance, the global
     /// closest point first: an end of a bounded curve is one where the
-    /// distance grows from it into the curve, and a valley of equal minima
+    /// distance grows from it into the curve, the two ends of a closed one
+    /// being one point, and a valley of equal minima
     /// is represented by one of its points. Distances within
     /// `tol.confusion` snap to `0.0`.
     ///

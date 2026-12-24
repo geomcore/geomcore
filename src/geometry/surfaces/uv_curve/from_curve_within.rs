@@ -38,7 +38,7 @@ use crate::Side;
 use crate::geometry::approximation::CurveApproximation2D;
 use crate::geometry::approximation::hermite_spans::{
     Breakpoint, Jet, LOW_ORDER, MAXIMUM_SPAN_COUNT, SAMPLES_PER_SPAN, SAMPLING_MARGIN, SpanSource,
-    bezier_point, degree, hermite_poles, joined_2d, knots_between, sampled_spans,
+    bezier_point, degree, hermite_poles, joined_2d, sampled_spans,
 };
 use crate::geometry::curves::{BSplineCurve, ParametricCurve};
 use crate::geometry::surfaces::ParametricSurface;
@@ -728,11 +728,9 @@ where
             Side::Above => 1.0,
         };
         if let Some(spline) = self.spline {
-            for &knot in spline.knots() {
-                let gap = toward * (knot - t);
-                if gap > 0.0 {
-                    step = step.min(0.5 * gap);
-                }
+            let end = t + toward * 2.0 * step;
+            for (knot, _) in spline.knots_inside(t.min(end), t.max(end)) {
+                step = step.min(0.5 * (knot - t).abs());
             }
         }
         toward * step
@@ -796,15 +794,8 @@ where
     }
 
     fn knots(&self, first: f64, last: f64) -> Vec<(f64, u32)> {
-        self.spline.map_or_else(Vec::new, |spline| {
-            knots_between(
-                spline.degree(),
-                spline.knots(),
-                spline.multiplicities(),
-                first,
-                last,
-            )
-        })
+        self.spline
+            .map_or_else(Vec::new, |spline| spline.knots_inside(first, last))
     }
 
     fn breakpoint(&self, t: f64) -> Result<Breakpoint, Self::Error> {

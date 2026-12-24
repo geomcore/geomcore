@@ -415,7 +415,9 @@ struct Straight {
 impl Straight {
     /// `curve` as a straight curve, if it is one over its whole domain
     /// (lines, straight segments): checked against the affine extension
-    /// of its reference point and tangent at a spread of parameters.
+    /// of its reference point and tangent at a spread of parameters, within
+    /// the rounding of the coordinates there. A looser test takes a flat arc
+    /// far from the origin for its tangent, and loses its crossings.
     fn of<C: ParametricCurve>(curve: &C, dom: ParameterDomain) -> Option<Straight> {
         const SPREAD: [f64; 6] = [0.137, 0.382, 0.5, 0.731, 0.919, 1.0];
         const REACH: [f64; 4] = [0.7, 3.1, 17.3, 101.9];
@@ -438,12 +440,11 @@ impl Straight {
         if line.dir.magnitude() <= 0.0 {
             return None;
         }
-        let size = |p: Point| (p - Point::ORIGIN).magnitude();
         probes
             .into_iter()
             .all(|u| {
                 let (p, q) = (curve.point_at(u), line.point(u));
-                p.distance(q) <= 1e-12 * (size(p) + size(line.origin) + p.distance(line.origin))
+                p.distance(q) <= distance_rounding(coordinate_size([&p, &q, &line.origin]))
             })
             .then_some(line)
     }

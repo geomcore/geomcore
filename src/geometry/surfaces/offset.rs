@@ -442,6 +442,10 @@ impl ParametricSurface for OffsetSurface {
         self.basis.v_period()
     }
 
+    fn as_offset(&self) -> Option<&OffsetSurface> {
+        Some(self)
+    }
+
     fn is_u_closed(&self, tol: Tolerance) -> bool {
         self.basis.is_u_closed(tol)
     }

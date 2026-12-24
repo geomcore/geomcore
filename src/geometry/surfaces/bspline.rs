@@ -1773,6 +1773,7 @@ impl BSplineSurface {
     /// ```
     pub fn extrema(&self, point: Point, tol: Tolerance) -> Vec<SurfaceProjection> {
         use crate::operations::projection::snap_distance;
+        use crate::operations::search_domain::surface_minimum_holds_at_seams;
         if !point.is_finite() {
             return Vec::new();
         }
@@ -1801,8 +1802,12 @@ impl BSplineSurface {
         }
         let mut out: Vec<SurfaceProjection> = Vec::new();
         let mut kept: Vec<Point> = Vec::new();
-        for (u, v) in candidates {
+        for (index, (u, v)) in candidates.into_iter().enumerate() {
             let p = self.point_at(u, v);
+            // The projection, first, is a minimum of the closed surface.
+            if index > 0 && !surface_minimum_holds_at_seams(self, [u, v], point, tol) {
+                continue;
+            }
             if kept.iter().any(|q| q.distance(p) <= tol.confusion) {
                 continue;
             }

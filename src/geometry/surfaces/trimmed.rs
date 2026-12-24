@@ -5,11 +5,11 @@
 //! range. It carries no boundary loops, orientation or tolerance; those
 //! belong to the topology (faces) of a kernel built on top of geomcore.
 
-use crate::geometry::curves::{Curve, Curve2D, TrimmedCurve, TrimmedCurve2D};
+use crate::geometry::curves::{Curve, Curve2D, Line2D, TrimmedCurve, TrimmedCurve2D};
 use crate::math::parameter_range::{ParameterRange, RangeError};
 
 use crate::Continuity;
-use crate::bounding_box::tight_patch_box;
+use crate::bounding_box::{patch_box, tight_patch_box};
 use crate::geometry::curves::RangeOperations;
 use crate::geometry::surfaces::{
     BSplineSurface, BezierSurface, Cone, Curve3DToUvError, Cylinder, ElementarySurface,
@@ -21,8 +21,8 @@ use crate::math::bspline::curve::min_continuity_within;
 use crate::math::numeric::newton_min_1d;
 use crate::math::parameter_range::in_range;
 use crate::{
-    BoundingBox, Direction, HasBoundingBox, Point, SurfaceProjection, Tolerance, Transform,
-    TransformError, Transformable, Vector,
+    BoundingBox, Direction, HasBoundingBox, Point, Point2D, PointExtrema, SurfaceProjection,
+    Tolerance, Transform, TransformError, Transformable, Vector, Vector2D,
 };
 use std::fmt;
 
@@ -302,65 +302,124 @@ impl<S: ParametricSurface> TrimmedSurface<S> {
         }
     }
 
-    /// The closest point to `point` on the boundary: on each of the four
-    /// sides, the best of 33 samples, refined by the bounded Newton
-    /// minimisation of half the squared distance along the side.
-    fn closest_on_boundary(&self, point: Point) -> SurfaceProjection {
-        const SAMPLES: usize = 32;
+    /// The closest point to `point` on the boundary: the nearest of those
+    /// on its four sides.
+    fn closest_on_boundary(&self, point: Point, tol: Tolerance) -> SurfaceProjection {
         let ((u0, u1), (v0, v1)) = (self.u_range, self.v_range);
-        // Each side: the fixed parameter, the free one's range, and whether
-        // the free parameter is `u`.
-        let sides = [
-            (v0, (u0, u1), true),
-            (v1, (u0, u1), true),
-            (u0, (v0, v1), false),
-            (u1, (v0, v1), false),
-        ];
-        let mut best: Option<SurfaceProjection> = None;
-        for (fixed, (low, high), along_u) in sides {
-            let uv = |s: f64| if along_u { (s, fixed) } else { (fixed, s) };
-            let seed = (0..=SAMPLES)
-                .map(|k| {
-                    let s = low + (high - low) * k as f64 / SAMPLES as f64;
-                    let (u, v) = uv(s);
-                    (self.basis.point_at(u, v).distance(point), s)
-                })
-                .min_by(|a, b| a.0.total_cmp(&b.0))
-                .map_or(low, |(_, s)| s);
-            let half_squared_distance = |s: f64| {
-                let (u, v) = uv(s);
-                let (at, first, second) = self.basis.second_derivatives(u, v);
-                let (tangent, curvature) = if along_u {
-                    (first[0], second[0])
-                } else {
-                    (first[1], second[2])
-                };
-                let offset = at - point;
-                (
-                    0.5 * offset.dot(offset),
-                    offset.dot(tangent),
-                    tangent.dot(tangent) + offset.dot(curvature),
-                )
-            };
-            let s = newton_min_1d(half_squared_distance, seed, Some((low, high)), 1e-15, 20);
-            let (u, v) = uv(s);
-            let at = self.basis.point_at(u, v);
-            let candidate = SurfaceProjection {
-                u,
-                v,
-                point: at,
-                distance: at.distance(point),
-            };
-            if best.is_none_or(|b| candidate.distance < b.distance) {
-                best = Some(candidate);
-            }
+        [
+            Side::along_u(v0, self.u_range),
+            Side::along_u(v1, self.u_range),
+            Side::along_v(u0, self.v_range),
+            Side::along_v(u1, self.v_range),
+        ]
+        .into_iter()
+        .map(|side| side.closest(&self.basis, point, tol))
+        .min_by(|a, b| a.distance.total_cmp(&b.distance))
+        .expect("a rectangle has four sides")
+    }
+}
+
+/// A side of a parameter rectangle: one parameter fixed, the other running
+/// over a range.
+#[derive(Clone, Copy)]
+struct Side {
+    fixed: f64,
+    running: (f64, f64),
+    /// Whether the running parameter is `u`.
+    along_u: bool,
+}
+
+impl Side {
+    fn along_u(fixed: f64, running: (f64, f64)) -> Self {
+        Side {
+            fixed,
+            running,
+            along_u: true,
         }
-        best.unwrap_or(SurfaceProjection {
-            u: u0,
-            v: v0,
-            point: self.basis.point_at(u0, v0),
-            distance: f64::INFINITY,
-        })
+    }
+
+    fn along_v(fixed: f64, running: (f64, f64)) -> Self {
+        Side {
+            fixed,
+            running,
+            along_u: false,
+        }
+    }
+
+    /// The surface parameters at `s` along the side.
+    fn at(&self, s: f64) -> (f64, f64) {
+        if self.along_u {
+            (s, self.fixed)
+        } else {
+            (self.fixed, s)
+        }
+    }
+
+    /// The closest point of `basis` to `point` along the side: the
+    /// projection onto its exact curve, or a sampled search where the basis
+    /// has none (an offset surface, a side collapsed to a point).
+    fn closest<S: ParametricSurface>(
+        &self,
+        basis: &S,
+        point: Point,
+        tol: Tolerance,
+    ) -> SurfaceProjection {
+        let s = self
+            .curve(basis, tol)
+            .map(|curve| curve.project_point(point, tol).parameter)
+            .unwrap_or_else(|| self.sampled_closest(basis, point));
+        let (u, v) = self.at(s);
+        let foot = basis.point_at(u, v);
+        SurfaceProjection {
+            u,
+            v,
+            point: foot,
+            distance: foot.distance(point),
+        }
+    }
+
+    /// The side's exact curve on `basis`, in the running parameter.
+    fn curve<S: ParametricSurface>(&self, basis: &S, tol: Tolerance) -> Option<TrimmedCurve> {
+        let (origin, direction) = if self.along_u {
+            (Point2D::new(0.0, self.fixed), Vector2D::X)
+        } else {
+            (Point2D::new(self.fixed, 0.0), Vector2D::Y)
+        };
+        let line = Line2D::new(origin, direction).ok()?;
+        let curve = basis.uv_curve_to_3d(&line.into(), tol).ok()?;
+        TrimmedCurve::new(curve, self.running.0, self.running.1).ok()
+    }
+
+    /// The parameter of the closest point to `point` along the side on
+    /// `basis`, from the best of 33 samples refined by the bounded Newton
+    /// minimisation of half the squared distance.
+    fn sampled_closest<S: ParametricSurface>(&self, basis: &S, point: Point) -> f64 {
+        const SAMPLES: usize = 32;
+        let (low, high) = self.running;
+        let seed = (0..=SAMPLES)
+            .map(|k| {
+                let s = low + (high - low) * k as f64 / SAMPLES as f64;
+                let (u, v) = self.at(s);
+                (basis.point_at(u, v).distance(point), s)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map_or(low, |(_, s)| s);
+        let half_squared_distance = |s: f64| {
+            let (u, v) = self.at(s);
+            let (at, first, second) = basis.second_derivatives(u, v);
+            let (tangent, curvature) = if self.along_u {
+                (first[0], second[0])
+            } else {
+                (first[1], second[2])
+            };
+            let offset = at - point;
+            (
+                0.5 * offset.dot(offset),
+                offset.dot(tangent),
+                tangent.dot(tangent) + offset.dot(curvature),
+            )
+        };
+        newton_min_1d(half_squared_distance, seed, Some((low, high)), 1e-15, 20)
     }
 }
 
@@ -537,7 +596,7 @@ impl<S: ParametricSurface> ParametricSurface for TrimmedSurface<S> {
         {
             return SurfaceProjection { u, v, ..on_basis };
         }
-        let mut projection = self.closest_on_boundary(point);
+        let mut projection = self.closest_on_boundary(point, tol);
         projection.distance = snap_distance(projection.distance, tol.confusion);
         projection
     }
@@ -577,21 +636,12 @@ impl<S: ParametricSurface> ParametricSurface for TrimmedSurface<S> {
 
 impl<S: ParametricSurface + HasBoundingBox> HasBoundingBox for TrimmedSurface<S> {
     /// The box of the exact rational B-spline patch over the ranges, which
-    /// holds the patch (its control points hold it); the basis's own box
+    /// holds the patch (its control points hold it); the box of the basis's
+    /// patch enlarged by the distance for an offset; the basis's own box
     /// for a B-spline or Bézier basis, or for any other basis that does not
     /// convert.
     fn bounding_box(&self) -> Option<BoundingBox> {
-        let (u_range, v_range) = (self.u_range, self.v_range);
-        let patch = if let Some(elementary) = self.basis.as_elementary() {
-            elementary.to_bspline_patch(u_range, v_range).ok()
-        } else if let Some(extrusion) = self.basis.as_extrusion() {
-            extrusion.to_bspline_patch(u_range, v_range).ok()
-        } else if let Some(revolution) = self.basis.as_revolution() {
-            revolution.to_bspline_patch(u_range, v_range).ok()
-        } else {
-            None
-        };
-        patch.map_or_else(|| self.basis.bounding_box(), |patch| patch.bounding_box())
+        patch_box(&self.basis, self.u_range, self.v_range)
     }
 
     /// The box of the patch alone, each side within `tol.confusion` of

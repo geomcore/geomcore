@@ -2,11 +2,11 @@
 //! clamped spline whose ends meet) has the distance minima of the closed
 //! shape: its seam is a point of it, not a border.
 
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 use geomcore::{
-    BSplineCurve, Circle, Cylinder, Line, ParametricCurve, Point, Sphere, Tolerance, Torus,
-    TrimmedCurve, TrimmedSurface, Vector, curve_curve_extrema, curve_surface_extrema,
+    BSplineCurve, Circle, Cylinder, Line, ParametricCurve, Point, PointExtrema, Sphere, Tolerance,
+    Torus, TrimmedCurve, TrimmedSurface, Vector, curve_curve_extrema, curve_surface_extrema,
     surface_surface_extrema,
 };
 
@@ -130,4 +130,61 @@ fn test_the_ends_of_an_open_curve_stay_minima() {
         let end = arc.point_at(0.5).distance(Point::new(6.0, 0.0, 0.0)) - 1.0;
         assert!((minimum.distance - end).abs() <= 1e-9);
     }
+}
+
+/// How many samples of the closed `curve` are nearer `point` than both
+/// their neighbours, the last sample being the first's.
+fn sampled_minima_of_closed(curve: &BSplineCurve, point: Point) -> usize {
+    const SAMPLES: usize = 20_000;
+    let (first, last) = curve.bounds();
+    let distances: Vec<f64> = (0..SAMPLES)
+        .map(|k| first + (last - first) * k as f64 / SAMPLES as f64)
+        .map(|t| curve.point_at(t).distance(point))
+        .collect();
+    (0..SAMPLES)
+        .filter(|&k| {
+            let before = distances[(k + SAMPLES - 1) % SAMPLES];
+            distances[k] < before && distances[k] <= distances[(k + 1) % SAMPLES]
+        })
+        .count()
+}
+
+#[test]
+fn test_a_closed_curve_has_its_minima_from_a_point_once() {
+    let circle = Circle::new(Point::ORIGIN, Vector::Z, 1.0).unwrap();
+    let whole = TrimmedCurve::new(circle, 0.0, TAU).unwrap();
+    let drop = drop_with_its_corner_at(Point::new(3.0, 0.0, 0.0));
+    for k in 0..12 {
+        let angle = 0.55 * f64::from(k);
+        let point = Point::new(4.0 * angle.cos(), 4.0 * angle.sin(), 0.3);
+        assert_eq!(whole.extrema(point, TOL).len(), 1, "from {point:?}");
+        // The drop, curved inwards near its tip, can have a second.
+        let minima = drop.extrema(point, TOL);
+        let sampled = sampled_minima_of_closed(&drop, point);
+        assert_eq!(minima.len(), sampled, "from {point:?}: {minima:?}");
+    }
+    // The ends of an open arc stay two minima.
+    let arc = TrimmedCurve::new(circle, 0.5, TAU - 0.5).unwrap();
+    let ends = arc.extrema(Point::new(4.0, 0.0, 0.0), TOL);
+    assert_eq!(ends.len(), 2, "{ends:?}");
+}
+
+#[test]
+fn test_the_farthest_point_is_no_minimum_at_an_end_or_a_knot() {
+    let from = Point::new(4.0, 0.0, 0.0);
+    let circle = Circle::new(Point::ORIGIN, Vector::Z, 1.0).unwrap();
+    // It starts at the farthest point of the circle.
+    let arc = TrimmedCurve::new(circle, PI, 1.5 * PI).unwrap();
+    for minima in [
+        arc.extrema(from, TOL),
+        arc.to_bspline().unwrap().extrema(from, TOL),
+    ] {
+        assert_eq!(minima.len(), 1, "{minima:?}");
+        assert!(minima[0].point.distance(Point::new(0.0, -1.0, 0.0)) <= 1e-9);
+    }
+    // The nearest point, at a knot in the middle, stays one.
+    let arc = TrimmedCurve::new(circle, -0.5 * PI, 0.5 * PI).unwrap();
+    let minima = arc.to_bspline().unwrap().extrema(from, TOL);
+    assert_eq!(minima.len(), 1, "{minima:?}");
+    assert!((minima[0].distance - 3.0).abs() <= 1e-12);
 }
