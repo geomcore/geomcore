@@ -218,3 +218,16 @@ fn test_spans_whole_period_at_the_boundary() {
     assert!(!open.spans_whole_period());
     assert!(!open.spans_whole_period_within(TOL));
 }
+
+#[test]
+fn a_parameter_a_rounding_before_a_periodic_start_is_at_the_start() {
+    // Wrapped into the period from the start it rounds to the start one
+    // period on, no distance before it (#597).
+    let start = 4.0_f64;
+    let before = start.next_down();
+    let range = (start, start + 1.0);
+    assert_eq!(
+        in_range(before, range, Some(TAU), |_| 1.0, Tolerance::DEFAULT),
+        Some(start)
+    );
+}

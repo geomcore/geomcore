@@ -447,7 +447,7 @@ fn verify_on_surface_at(
         let p = curve_point(t);
         coordinate = coordinate.max(p.x.abs()).max(p.y.abs()).max(p.z.abs());
     }
-    let tolerance = tol.confusion.max(16.0 * f64::EPSILON * coordinate);
+    let tolerance = tol.confusion_at(coordinate);
 
     for &t in params {
         let uv = uv_curve.point_at(t);
@@ -539,7 +539,7 @@ fn spline_on_plane(
             .max(pole.y.abs())
             .max(pole.z.abs());
     }
-    let tolerance = tol.confusion.max(16.0 * f64::EPSILON * coordinate);
+    let tolerance = tol.confusion_at(coordinate);
     // The distance to the plane through its frame, the frame the poles are
     // mapped by below: no `Plane` is in scope for `Plane::signed_distance`.
     if spline

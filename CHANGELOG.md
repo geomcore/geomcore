@@ -102,6 +102,13 @@ the Python distribution are versioned in lockstep.
 - Two conics in different planes that pass within the tolerance of each
   other next to the start of a circle or an ellipse lost that hit, and the
   answer said it was complete (#596).
+- Projecting a point beside the end of a trimmed curve could give NaN, at
+  the default tolerance: 3 to 14% of points standing 1e-9 or 1e-6 off a
+  segment, an arc or any other piece at its end. On a B-spline piece
+  another 5 to 9% came back farther than the end. `extrema` missed the end
+  too (#597).
+- A point a rounding before the start of a piece of a closed curve was
+  read as outside it (#597).
 
 ## [0.56.0] - 2026-12-24
 

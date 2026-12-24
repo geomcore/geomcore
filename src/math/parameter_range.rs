@@ -194,7 +194,11 @@ pub(crate) fn in_range(
             if parameter >= range.0 && parameter <= range.1 {
                 return Some(parameter);
             }
-            (range.0 - parameter, parameter - range.1)
+            if parameter > range.1 {
+                (f64::INFINITY, parameter - range.1)
+            } else {
+                (range.0 - parameter, f64::INFINITY)
+            }
         }
         Some(period) => {
             let shifted = shifted_from_start(parameter, range.0, period);
@@ -204,7 +208,9 @@ pub(crate) fn in_range(
             (range.0 + period - shifted, shifted - range.1)
         }
     };
-    let (end, excess) = if past_end > 0.0 && (before_start <= 0.0 || past_end <= before_start) {
+    // A parameter a rounding before the start wraps to the start one period
+    // on: no distance at all before it.
+    let (end, excess) = if past_end <= before_start {
         (range.1, past_end)
     } else {
         (range.0, before_start)

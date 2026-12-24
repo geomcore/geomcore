@@ -129,5 +129,5 @@ fn free_ends(
 /// check measures.
 fn close(point: Point, other: Point, tol: Tolerance) -> bool {
     let coordinate = other.x.abs().max(other.y.abs()).max(other.z.abs());
-    point.distance(other) <= tol.confusion.max(16.0 * f64::EPSILON * coordinate)
+    point.distance(other) <= tol.confusion_at(coordinate)
 }

@@ -973,7 +973,7 @@ fn same_conic<A: Conic, B: Conic>(first: &A, second: &B, tol: Tolerance) -> bool
 fn point_tolerance(p: Point, tol: Tolerance) -> Tolerance {
     let coord = p.x.abs().max(p.y.abs()).max(p.z.abs());
     Tolerance {
-        confusion: tol.confusion.max(16.0 * f64::EPSILON * coord),
+        confusion: tol.confusion_at(coord),
         ..tol
     }
 }

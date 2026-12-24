@@ -197,3 +197,45 @@ fn a_curve_ending_on_a_curve_meets_it_there() {
     }
     assert_none_lost(&lost);
 }
+
+/// An arc joined to a segment or another arc at a tangent vertex, as a
+/// fillet or a slot's end is, on either side.
+#[test]
+fn tangent_arcs_meet_at_the_vertex_they_share() {
+    let mut random = Random(13);
+    let mut lost: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let fine = Tolerance {
+        confusion: 1e-14,
+        ..TOL
+    };
+    for _ in 0..3000 {
+        let frame = random.frame();
+        let (x, y) = (frame.x_direction().vector(), frame.y_direction().vector());
+        let p = vertex(frame.origin());
+        let arc = |side: Vector, along: Vector, radius: f64| {
+            let centre = Frame::new(p - side * radius, along.cross(side), side).unwrap();
+            let circle = Circle::from_frame(centre, radius).unwrap();
+            TrimmedCurve::new(Curve::from(circle), 0.0, 0.9).unwrap()
+        };
+        let radius = 0.5 + 10.0 * random.unit();
+        let other_radius = radius * (1.2 + 2.0 * random.unit());
+        let first = arc(x, y, radius);
+        let others = [
+            ("segment going on", segment(p, p - y * radius)),
+            ("arc going on, same side", arc(x, -y, other_radius)),
+            ("arc going on, other side", arc(-x, -y, other_radius)),
+            ("arc turning back, same side", arc(x, y, other_radius)),
+            ("arc turning back, other side", arc(-x, y, other_radius)),
+        ];
+        for (name, other) in others {
+            let away = |q: Point| other.project_point(q, fine).distance;
+            let found = first.intersect(&other, TOL);
+            let mut at: Vec<f64> = found.hits().iter().map(|h| h.first_parameter).collect();
+            at.extend(found.overlaps().iter().map(|o| o.first_range.0));
+            let entry = lost.entry(name.to_string()).or_default();
+            entry.0 += 1;
+            entry.1 += usize::from(!meets_at_start(&first, &at, away));
+        }
+    }
+    assert_none_lost(&lost);
+}

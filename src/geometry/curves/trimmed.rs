@@ -14,8 +14,8 @@ use crate::geometry::curves::{
 };
 use crate::geometry::curves::{RangeOperations, ReversibleCurve};
 use crate::math::bspline::curve as bspline_math;
-use crate::math::parameter_range::representative;
 use crate::math::parameter_range::{ParameterRange, RangeError};
+use crate::math::parameter_range::{in_range, representative};
 use crate::operations::projection::{CurveProjection, end_minima, grows_inward, snap_distance};
 use crate::{BSplineSplitError, Continuity, Frame, Frame2D, Point, Point2D, Tolerance, Vector};
 use crate::{TransformError, Transformable};
@@ -130,26 +130,48 @@ fn trimmed_range_error(error: RangeError) -> TrimmedCurveConstructionError {
 /// extrema inside `[first, last]` (shifted by whole periods into it), then
 /// the ends from which the distance grows into the range, ordered by
 /// ascending distance. On a tie the interior extremum wins, and an end at
-/// the parameter of a kept extremum is dropped. `end_minimum` builds the
-/// projection at an end parameter, `None` where the distance falls from
-/// it into the range; the ends of a `closed` curve are one point (see
-/// [`end_minima`]).
+/// the parameter of a kept extremum is dropped. `end` builds the
+/// projection at an end parameter and says whether the distance grows from
+/// it into the range; it does too where a basis extremum lies within
+/// confusion past that end, or within the rounding of the coordinates, the
+/// curve's `speed` measuring it (see [`in_range`]), whatever the rounding makes of its rate there (#597).
+/// The ends of a `closed` curve are one point (see [`end_minima`]).
 fn restrict<P: TierPoint>(
     extrema: Vec<CurveProjection<P>>,
     (first, last): (f64, f64),
     period: Option<f64>,
-    end_minimum: impl Fn(f64) -> Option<CurveProjection<P>>,
+    end: impl Fn(f64) -> (CurveProjection<P>, bool),
+    speed: impl Fn(f64) -> f64,
     closed: impl FnOnce() -> bool,
     tol: Tolerance,
 ) -> Vec<CurveProjection<P>> {
+    let mut nearest_past = [false; 2];
     let mut out: Vec<CurveProjection<P>> = extrema
         .into_iter()
         .filter_map(|e| {
-            representative(e.parameter, (first, last), period)
-                .map(|parameter| CurveProjection { parameter, ..e })
+            let inside = representative(e.parameter, (first, last), period);
+            if inside.is_none()
+                && let Some(t) = in_range(
+                    e.parameter,
+                    (first, last),
+                    period,
+                    &speed,
+                    resolved(&e, tol),
+                )
+            {
+                nearest_past[usize::from(t == last)] = true;
+            }
+            inside.map(|parameter| CurveProjection { parameter, ..e })
         })
         .collect();
-    let ends = [first, last].map(end_minimum);
+    let end_minimum = |t: f64, nearest_past: bool| {
+        let (projection, grows) = end(t);
+        (grows || nearest_past).then_some(projection)
+    };
+    let ends = [
+        end_minimum(first, nearest_past[0]),
+        end_minimum(last, nearest_past[1]),
+    ];
     let minima = end_minima([ends[0].is_some(), ends[1].is_some()], closed);
     let kept_at = |t: f64| {
         out.iter()
@@ -165,6 +187,17 @@ fn restrict<P: TierPoint>(
     }
     out.sort_by(|x, y| x.distance.total_cmp(&y.distance));
     out
+}
+
+/// `tol` with the confusion no finer than the coordinates of `projection`
+/// and of the point it came from resolve.
+fn resolved<P: TierPoint>(projection: &CurveProjection<P>, tol: Tolerance) -> Tolerance {
+    let point = projection.point.embedded();
+    let largest = point.x.abs().max(point.y.abs()).max(point.z.abs());
+    Tolerance {
+        confusion: tol.confusion_at(largest + projection.distance),
+        ..tol
+    }
 }
 
 /// A curve restricted to the parameter range `[first, last]` of a basis
@@ -777,21 +810,23 @@ impl_for_both_tiers_over_basis! {
             if !point.is_finite() {
                 return Vec::new();
             }
-            let end_minimum = |t: f64| {
+            let end = |t: f64| {
                 let foot = self.basis.point_at(t);
                 let along = self.basis.derivative(t, 1);
                 let inward = if t == self.first { along } else { -along };
-                grows_inward(foot - point, inward, || self.basis.derivative(t, 2)).then(|| CurveProjection {
+                let projection = CurveProjection {
                     parameter: t,
                     point: foot,
                     distance: snap_distance(foot.distance(point), tol.confusion),
-                })
+                };
+                (projection, grows_inward(foot - point, inward, || self.basis.derivative(t, 2)))
             };
             restrict(
                 self.basis.extrema(point, tol),
                 (self.first, self.last),
                 self.basis.period(),
-                end_minimum,
+                end,
+                |t| self.basis.derivative(t, 1).magnitude(),
                 || self.is_closed(tol),
                 tol,
             )
