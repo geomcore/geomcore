@@ -197,8 +197,11 @@ pub(crate) fn newton_min_2d(
             Some((lo, hi)) => !((x[i] <= lo && g[i] > 0.0) || (x[i] >= hi && g[i] < 0.0)),
             None => true,
         });
-        let room = [0, 1].map(|i| reach(x[i], bounds[i]));
-        let d = newton_direction(g, h, free, room);
+        let (mut d, model) = newton_direction(g, h, free);
+        if !(within_reach(x[0], d[0], bounds[0]) && within_reach(x[1], d[1], bounds[1])) {
+            let room = [0, 1].map(|i| reach(x[i], bounds[i]));
+            d = step_inside(g, model, d, free, room);
+        }
         let mut alpha = 1.0;
         let mut accepted = false;
         for _ in 0..40 {
@@ -327,6 +330,14 @@ fn reach(x: f64, bounds: Option<(f64, f64)>) -> (f64, f64) {
     (((lo - x) * past).max(-half), ((hi - x) * past).min(half))
 }
 
+/// Whether the step `d` from `x` stays within its [`reach`].
+fn within_reach(x: f64, d: f64, bounds: Option<(f64, f64)>) -> bool {
+    bounds.is_none_or(|(lo, hi)| {
+        let y = x + d;
+        lo <= y && y <= hi && d.abs() <= 0.5 * (hi - lo)
+    })
+}
+
 /// Descent direction `-(H + mu D)^{-1} g` restricted to the `free`
 /// parameters (zero on the others), with `mu` the smallest shift making
 /// the reduced Hessian safely positive definite (`0` when it already is).
@@ -335,15 +346,9 @@ fn reach(x: f64, bounds: Option<(f64, f64)>) -> (f64, f64) {
 /// different units (an angle and a length) keep the same step whatever
 /// the size of the curves. A zero diagonal entry falls back to `D = I`.
 ///
-/// A step out of `room` (see [`reach`]) is replaced by the
-/// step to the lowest point of the same quadratic model on the box (see
-/// [`step_to_a_side`]).
-fn newton_direction(
-    g: [f64; 2],
-    h: [[f64; 2]; 2],
-    free: [bool; 2],
-    room: [(f64, f64); 2],
-) -> [f64; 2] {
+/// Given with the entries `[a, b, c]` of the shifted Hessian where both
+/// parameters are free.
+fn newton_direction(g: [f64; 2], h: [[f64; 2]; 2], free: [bool; 2]) -> ([f64; 2], [f64; 3]) {
     match free {
         [true, true] => {
             let (a, b, c) = (h[0][0], 0.5 * (h[0][1] + h[1][0]), h[1][1]);
@@ -362,22 +367,37 @@ fn newton_direction(
             let (a, c) = (a + mu * scale_a, c + mu * scale_c);
             let det = a * c - b * b;
             let d = [-(c * g[0] - b * g[1]) / det, -(a * g[1] - b * g[0]) / det];
-            let within = |i: usize| room[i].0 <= d[i] && d[i] <= room[i].1;
-            if within(0) && within(1) {
-                d
-            } else {
-                step_to_a_side(g, [a, b, c], d, room)
-            }
+            (d, [a, b, c])
         }
-        [true, false] => [
-            (-g[0] / curvature(h[0][0], g[0])).clamp(room[0].0, room[0].1),
-            0.0,
-        ],
-        [false, true] => [
-            0.0,
-            (-g[1] / curvature(h[1][1], g[1])).clamp(room[1].0, room[1].1),
-        ],
-        [false, false] => [0.0, 0.0],
+        [true, false] => ([-g[0] / curvature(h[0][0], g[0]), 0.0], NO_MODEL),
+        [false, true] => ([0.0, -g[1] / curvature(h[1][1], g[1])], NO_MODEL),
+        [false, false] => ([0.0, 0.0], NO_MODEL),
+    }
+}
+
+/// The model of a step along at most one parameter, which needs none.
+const NO_MODEL: [f64; 3] = [0.0; 3];
+
+/// The step `d` of the model `H`, out of `room`, brought into it: along
+/// one free parameter it is cut, along two see [`step_to_a_side`].
+#[cold]
+fn step_inside(
+    g: [f64; 2],
+    model: [f64; 3],
+    d: [f64; 2],
+    free: [bool; 2],
+    room: [(f64, f64); 2],
+) -> [f64; 2] {
+    if free == [true, true] {
+        step_to_a_side(g, model, d, room)
+    } else {
+        [0, 1].map(|i| {
+            if free[i] {
+                d[i].clamp(room[i].0, room[i].1)
+            } else {
+                0.0
+            }
+        })
     }
 }
 

@@ -86,6 +86,6 @@ On random bounded faces with rounded coordinates, 41 of about 162,000 pairs came
 - **No step is longer than half the search window**, and the window of a periodic parameter is three quarters of a period on either side. A longer step could land on the point it left, a period away or at the other end of a closed shape, where the last digit of the distance decided whether it was taken; the search was then held at the edge.
 - **The projection starts from that of the closest pair read so far**, not from that of the last trial step, which may lie on another part of the surface.
 - **A contact is closed before the tests of a minimum.** A meeting point is a minimum whatever the derivatives say where the search stopped.
-- **The minimum reached from the reference parameters is kept** like any other. It only served to name the member of a valley to report.
+- **The reference parameters are one more start** where the search found no contact. The search from there was already made to name the member of a valley to report, and a closer minimum it reached was thrown away. Shapes that meet come no closer, so they do not pay for it.
 
 **Left as it is.** About one pair in 40,000 has no seed near its closest minimum, mostly two minima on the borders closer together than the samples. The search is a sampled one and says so; a denser grid would cost every pair more for these.

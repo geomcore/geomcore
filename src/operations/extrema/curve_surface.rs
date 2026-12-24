@@ -477,10 +477,14 @@ where
                 surface_samples.parameters[on_surface],
             )
         }));
-    let found: Vec<CurveSurfaceExtremum> = seeds
+    let mut found: Vec<CurveSurfaceExtremum> = seeds
         .filter_map(|(t, start)| search.refine(t, start))
-        .chain(search.reached_from_reference())
         .collect();
+    // Shapes that meet come no closer; for others the reference is one more
+    // start, already searched from for the representative of a minimum.
+    if found.iter().all(|e| e.distance > tol.confusion) {
+        found.extend(search.reached_from_reference());
+    }
     merge_basins(
         found,
         |p, q| search.same_basin(p, q),

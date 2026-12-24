@@ -498,7 +498,7 @@ where
         reference_pair: OnceCell::new(),
         reached_from_reference: OnceCell::new(),
     };
-    let found: Vec<SurfaceSurfaceExtremum> = seeds(&first_samples, &second_samples)
+    let mut found: Vec<SurfaceSurfaceExtremum> = seeds(&first_samples, &second_samples)
         .into_iter()
         .filter_map(|(on_first, on_second)| {
             search.refine(
@@ -506,8 +506,12 @@ where
                 second_samples.parameters[on_second],
             )
         })
-        .chain(search.reached_from_reference())
         .collect();
+    // Shapes that meet come no closer; for others the reference is one more
+    // start, already searched from for the representative of a minimum.
+    if found.iter().all(|e| e.distance > tol.confusion) {
+        found.extend(search.reached_from_reference());
+    }
     merge_basins(
         found,
         |p, q| search.same_basin(p, q),
