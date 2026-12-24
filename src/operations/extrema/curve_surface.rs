@@ -460,12 +460,7 @@ where
             surface,
             surface_domains,
             point,
-            start_towards(
-                surface,
-                surface_domains,
-                surface_samples.parameters[nearest],
-                point,
-            ),
+            surface_samples.parameters[nearest],
         );
         (foot.point.distance(point), foot.parameters)
     });
@@ -473,18 +468,15 @@ where
         let (nearest, distance) = curve_samples.nearest(point);
         (distance, nearest)
     });
-    let from_surface = from_surface.into_iter().map(|(on_surface, on_curve)| {
-        let parameters = surface_samples.parameters[on_surface];
-        let towards = curve_samples.points[on_curve];
-        (
-            on_curve,
-            start_towards(surface, surface_domains, parameters, towards),
-        )
-    });
+    let from_surface = from_surface
+        .into_iter()
+        .map(|(on_surface, on_curve)| (on_curve, surface_samples.parameters[on_surface]));
     let mut starts: Vec<(usize, [f64; 2])> = Vec::new();
-    for start in from_curve.into_iter().chain(from_surface) {
-        if !starts.contains(&start) {
-            starts.push(start);
+    for (on_curve, on_surface) in from_curve.into_iter().chain(from_surface) {
+        let towards = curve_samples.points[on_curve];
+        let on_surface = start_towards(surface, surface_domains, on_surface, towards);
+        if !starts.contains(&(on_curve, on_surface)) {
+            starts.push((on_curve, on_surface));
         }
     }
     let mut found: Vec<CurveSurfaceExtremum> = starts
