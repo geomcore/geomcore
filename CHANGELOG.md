@@ -9,6 +9,27 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+### Changed
+
+- A line, circle, ellipse or arc against an extrusion or a surface of
+  revolution is searched by pieces, as a B-spline curve is: the hits are
+  proven complete, where they were sampled and could miss two crossings
+  close together, and the pair takes about a third of the time (#613).
+
+### Fixed
+
+- Two trimmed surfaces that cross along a line, parabola or hyperbola
+  could be reported as not meeting, marked complete: the curve was cut
+  short beside a long box before entering it. Two rectangles crossing
+  near a corner are the everyday case (#612).
+- A plane, cylinder or cone against an extrusion or a surface of revolution
+  could miss a curve running along the rulings. It is now looked for along
+  the swept surface's own rulings or circles, and across them (#613).
+- `curve_3d_to_uv_within` could split a curve for seconds and then refuse
+  it, although the asked deviation was reached: a curve lying between half
+  of it and the whole from the surface. Intersections of trimmed surfaces
+  that map such a curve took seconds and now take milliseconds (#615).
+
 ## [0.57.1] - 2026-12-24
 
 ### Changed

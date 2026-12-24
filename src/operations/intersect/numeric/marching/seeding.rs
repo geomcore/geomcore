@@ -3,15 +3,21 @@
 
 use super::level_extrema::extremum_seeds;
 use super::pair::{SurfacePair, swap, unit_normal};
-use crate::geometry::curves::{ElementaryCurve, ParametricCurve};
+use crate::geometry::curves::{Curve, ElementaryCurve, ParametricCurve, TrimmedCurve};
 use crate::geometry::surfaces::parametric_surface::reference_widths;
-use crate::geometry::surfaces::{BSplineSurface, ElementarySurface, ParametricSurface, Surface};
+use crate::geometry::surfaces::{
+    BSplineSurface, ElementarySurface, ExtrusionSurface, ParametricSurface, RevolutionSurface,
+    Surface,
+};
 use crate::math::numeric::boxtree::Aabb;
 use crate::math::numeric::brent_minimum;
 use crate::operations::intersect::CurveSurfaceIntersection;
+use crate::operations::intersect::numeric::pairs_with_bspline::inside;
 use crate::operations::intersect::numeric::patch_pairs;
-use crate::operations::intersect::numeric::surface_patches::{SurfacePatches, pair_patches};
-use crate::operations::intersect::routing::route_curve_surface;
+use crate::operations::intersect::numeric::surface_patches::{
+    SurfacePatches, aabb, grown, pair_patches,
+};
+use crate::operations::intersect::routing::{CurveOperand, route_curve_surface};
 use crate::{BoundingBox, HasBoundingBox, Point, Tolerance};
 
 /// Where a trace may start.
@@ -74,8 +80,9 @@ impl Seed {
 /// - two B-splines: the centres of their patch pairs (see
 ///   [`patch_pairs`](patch_pairs::patch_pairs)), then both parameter grids
 ///   when that search exhausts its budget;
-/// - each surface elementary or a B-spline, and one elementary: the seeds
-///   of [`pair_seeds`], without repeats (see [`distinct_seeds`]);
+/// - each surface elementary or a B-spline, and one elementary, or one
+///   unbounded elementary and the other swept: the seeds of
+///   [`pair_seeds`], without repeats (see [`distinct_seeds`]);
 /// - otherwise both parameter grids.
 ///
 /// In the last two cases [`later_seeds`] follow, so that a loop smaller
@@ -179,10 +186,11 @@ fn patch_pair_seeds(
 }
 
 /// Seeds on both surfaces when each is elementary or a B-spline, and one
-/// is elementary: the union of
-/// - the points where the seeding iso-curves of an elementary side meet
-///   the other side exactly or through the B-spline search (see
-///   [`family_seeds`]);
+/// is elementary, or when one is a plane, cylinder or cone and the other
+/// swept from a bounded profile: the union of
+/// - the points where the seeding iso-curves of an elementary or swept
+///   side meet the other side exactly or through the search by pieces
+///   (see [`family_seeds`]);
 /// - a B-spline side's own parameter grid (see [`grid_seeds`]), and both
 ///   grids when both surfaces are bounded (spheres, tori, B-splines).
 ///
@@ -193,6 +201,11 @@ where
     B: ParametricSurface,
 {
     let (first, second) = (SeedTarget::of(pair.first)?, SeedTarget::of(pair.second)?);
+    if (first.is_swept() && !second.is_unbounded_elementary())
+        || (second.is_swept() && !first.is_unbounded_elementary())
+    {
+        return None;
+    }
     let mut seeds = Vec::new();
     let mut seeded = false;
     // A B-spline side always seeds from its grid; so do both sides when
@@ -214,15 +227,11 @@ where
     if !seeds.is_empty() && seeds.iter().all(|&x| pair.grazes(x, tol)) {
         return Some(seeds);
     }
-    if let SeedTarget::Elementary(own) = first
-        && let Some(family) = family_seeds(own, second, pair.within, tol)
-    {
+    if let Some(family) = family_seeds(first, second, pair.within, tol) {
         seeded = true;
         seeds.extend(family.into_iter().filter_map(|x| pair.meet(x, None, tol)));
     }
-    if let SeedTarget::Elementary(own) = second
-        && let Some(family) = family_seeds(own, first, pair.within, tol)
-    {
+    if let Some(family) = family_seeds(second, first, pair.within, tol) {
         seeded = true;
         seeds.extend(
             family
@@ -474,8 +483,15 @@ where
     seeds
 }
 
-/// Iso-curves seeding from one elementary side.
+/// Iso-curves seeding from one side.
 const ISO_CURVE_COUNT: usize = 24;
+
+/// Iso-curves each way of an elementary side seeding against a swept
+/// surface, each a search by pieces rather than a closed form. They cross
+/// the curves running along the swept surface's own [`ISO_CURVE_COUNT`]
+/// iso-curves, which cross all the others. On 45,000 random pairs, 12 lost
+/// no curve that 24 found, and 8 did.
+const SEARCHED_ISO_CURVE_COUNT: usize = 12;
 
 /// Which parameter an iso-curve holds fixed.
 #[derive(Clone, Copy)]
@@ -492,22 +508,49 @@ enum IsoDirection {
 enum SeedTarget<'a> {
     Elementary(ElementarySurface),
     BSpline(&'a BSplineSurface),
+    Extrusion(&'a ExtrusionSurface),
+    Revolution(&'a RevolutionSurface),
 }
 
 impl<'a> SeedTarget<'a> {
-    /// `surface` as a target, or `None` when it is neither elementary nor
-    /// a B-spline.
+    /// `surface` as a target, or `None` when it is neither elementary, a
+    /// B-spline nor a swept surface of a bounded profile.
     fn of<S: ParametricSurface>(surface: &'a S) -> Option<SeedTarget<'a>> {
         surface
             .as_elementary()
             .map(SeedTarget::Elementary)
             .or_else(|| surface.as_bspline().map(SeedTarget::BSpline))
+            .or_else(|| {
+                let extrusion = surface.as_extrusion()?;
+                is_bounded(extrusion.profile()).then_some(SeedTarget::Extrusion(extrusion))
+            })
+            .or_else(|| {
+                let revolution = surface.as_revolution()?;
+                is_bounded(revolution.profile()).then_some(SeedTarget::Revolution(revolution))
+            })
     }
 
-    fn intersect(self, curve: &ElementaryCurve, tol: Tolerance) -> CurveSurfaceIntersection {
+    /// The iso-curve at `value`, when it is elementary.
+    fn iso_curve(self, direction: IsoDirection, value: f64) -> Option<ElementaryCurve> {
+        let curve = match (self, direction) {
+            (SeedTarget::Elementary(own), IsoDirection::U) => Surface::from(own).u_iso(value),
+            (SeedTarget::Elementary(own), IsoDirection::V) => Surface::from(own).v_iso(value),
+            (SeedTarget::Extrusion(own), IsoDirection::U) => own.u_iso(value).map(Curve::from),
+            (SeedTarget::Revolution(own), IsoDirection::V) => own.v_iso(value).map(Curve::from),
+            _ => return None,
+        };
+        curve.ok()?.as_elementary()
+    }
+
+    fn intersect<C>(self, curve: &C, tol: Tolerance) -> CurveSurfaceIntersection
+    where
+        C: CurveOperand<Basis = ElementaryCurve>,
+    {
         match self {
             SeedTarget::Elementary(surface) => route_curve_surface(curve, &surface, tol),
             SeedTarget::BSpline(surface) => route_curve_surface(curve, surface, tol),
+            SeedTarget::Extrusion(surface) => route_curve_surface(curve, surface, tol),
+            SeedTarget::Revolution(surface) => route_curve_surface(curve, surface, tol),
         }
     }
 
@@ -520,24 +563,35 @@ impl<'a> SeedTarget<'a> {
     fn takes_circle_seeds(self) -> bool {
         match self {
             SeedTarget::Elementary(surface) => !matches!(surface, ElementarySurface::Torus(_)),
-            SeedTarget::BSpline(_) => true,
+            _ => true,
         }
     }
 
     fn parameters_of(self, point: Point, tol: Tolerance) -> (f64, f64) {
         match self {
             SeedTarget::Elementary(surface) => surface.parameters_of(point, tol),
-            SeedTarget::BSpline(surface) => {
-                let projection = surface.project_point(point, tol);
-                (projection.u, projection.v)
-            }
+            SeedTarget::BSpline(surface) => surface.parameters_of(point, tol),
+            SeedTarget::Extrusion(surface) => surface.parameters_of(point, tol),
+            SeedTarget::Revolution(surface) => surface.parameters_of(point, tol),
         }
+    }
+
+    /// Whether this is an extrusion or a surface of revolution.
+    fn is_swept(self) -> bool {
+        matches!(self, SeedTarget::Extrusion(_) | SeedTarget::Revolution(_))
+    }
+
+    /// Whether this is a plane, cylinder or cone.
+    fn is_unbounded_elementary(self) -> bool {
+        matches!(self, SeedTarget::Elementary(_)) && self.bounding_box().is_none()
     }
 
     fn bounding_box(self) -> Option<BoundingBox> {
         match self {
             SeedTarget::Elementary(surface) => surface.bounding_box(),
             SeedTarget::BSpline(surface) => surface.bounding_box(),
+            SeedTarget::Extrusion(_) => None,
+            SeedTarget::Revolution(surface) => surface.bounding_box(),
         }
     }
 }
@@ -547,26 +601,33 @@ impl<'a> SeedTarget<'a> {
 /// every stretch of an iso-curve lying on `other`. `None` when `own` has
 /// no seeding iso-curves against `other` (see [`seeding_iso_values`]).
 fn family_seeds(
-    own: ElementarySurface,
+    own: SeedTarget,
     other: SeedTarget,
     within: Option<&BoundingBox>,
     tol: Tolerance,
 ) -> Option<Vec<[f64; 4]>> {
-    let surface = Surface::from(own);
     let values = seeding_iso_values(own, other, within, tol);
     if values.is_empty() {
         return None;
     }
     let mut seeds = Vec::new();
     for (direction, value) in values {
-        let curve = match direction {
-            IsoDirection::U => surface.u_iso(value),
-            IsoDirection::V => surface.v_iso(value),
-        };
-        let Some(curve) = curve.ok().and_then(|curve| curve.as_elementary()) else {
+        let Some(curve) = own.iso_curve(direction, value) else {
             continue;
         };
-        let result = other.intersect(&curve, tol);
+        // A seed outside the caller's box is not traced, so a line is
+        // searched on a swept surface only inside the box.
+        let part = match within {
+            Some(bounds) if other.is_swept() => inside(curve, &grown(&aabb(bounds), tol)),
+            _ => None,
+        };
+        let result = match part {
+            Some((low, high)) => match TrimmedCurve::new(curve, low, high) {
+                Ok(part) => other.intersect(&part, tol),
+                Err(_) => continue,
+            },
+            None => other.intersect(&curve, tol),
+        };
         let hits = result
             .hits()
             .iter()
@@ -591,14 +652,28 @@ fn family_seeds(
 /// unbounded, the iso-curves span the caller's box `within` as they span
 /// a bounded other surface's own box.
 fn seeding_iso_values(
-    own: ElementarySurface,
+    own: SeedTarget,
     other: SeedTarget,
     within: Option<&BoundingBox>,
     tol: Tolerance,
 ) -> Vec<(IsoDirection, f64)> {
+    let own = match own {
+        SeedTarget::Elementary(own) => own,
+        SeedTarget::BSpline(_) => return Vec::new(),
+        SeedTarget::Extrusion(surface) => {
+            return across_profile(surface.profile(), IsoDirection::U);
+        }
+        SeedTarget::Revolution(surface) => {
+            return across_profile(surface.profile(), IsoDirection::V);
+        }
+    };
     let spanning = other.bounding_box().or(within.copied());
-    let periodic =
-        |period: f64| (0..ISO_CURVE_COUNT).map(move |i| period * i as f64 / ISO_CURVE_COUNT as f64);
+    let count = if other.is_swept() {
+        SEARCHED_ISO_CURVE_COUNT
+    } else {
+        ISO_CURVE_COUNT
+    };
+    let periodic = |period: f64| (0..count).map(move |i| period * i as f64 / count as f64);
     let tau = std::f64::consts::TAU;
     let takes_circles = other.takes_circle_seeds();
     // The range of `own`'s parameters at the corners of the other surface's
@@ -617,8 +692,8 @@ fn seeding_iso_values(
             }
             let margin = 0.05 * (high[k] - low[k]);
             let (lo, hi) = (low[k] - margin, high[k] + margin);
-            (0..ISO_CURVE_COUNT)
-                .map(|i| lo + (hi - lo) * i as f64 / (ISO_CURVE_COUNT - 1) as f64)
+            (0..count)
+                .map(|i| lo + (hi - lo) * i as f64 / (count - 1) as f64)
                 .collect()
         }
     };
@@ -657,6 +732,26 @@ fn seeding_iso_values(
     }
 }
 
+/// Whether both ends of `profile` are finite.
+fn is_bounded(profile: &Curve) -> bool {
+    let (low, high) = profile.bounds();
+    low.is_finite() && high.is_finite()
+}
+
+/// The iso-curves of a swept surface through [`ISO_CURVE_COUNT`] points of
+/// its `profile`, those held at a parameter of it by `direction`: the
+/// rulings of an extrusion, the circles of a surface of revolution.
+fn across_profile(profile: &Curve, direction: IsoDirection) -> Vec<(IsoDirection, f64)> {
+    let (low, high) = profile.bounds();
+    let gaps = match profile.period() {
+        Some(_) => ISO_CURVE_COUNT,
+        None => ISO_CURVE_COUNT - 1,
+    };
+    (0..ISO_CURVE_COUNT)
+        .map(|i| (direction, low + (high - low) * i as f64 / gaps as f64))
+        .collect()
+}
+
 /// Parameters on `own` of the point at `parameter` on its iso-curve at
 /// `value`: the iso-curve runs along the free direction with the surface's
 /// own parametrization, so they are `(value, parameter)` for an iso-`u`
@@ -664,7 +759,7 @@ fn seeding_iso_values(
 /// bounded parameter's range (the half of a sphere's meridian circle that
 /// lies on the meridian at `value + PI`), the closed form recovers them.
 fn own_parameters(
-    own: ElementarySurface,
+    own: SeedTarget,
     direction: IsoDirection,
     value: f64,
     parameter: f64,
@@ -675,13 +770,18 @@ fn own_parameters(
         IsoDirection::U => (value, parameter),
         IsoDirection::V => (parameter, value),
     };
+    let SeedTarget::Elementary(surface) = own else {
+        return (u, v);
+    };
     let within = |x: f64, (lo, hi): (f64, f64), period: Option<f64>| {
         period.is_some() || (lo..=hi).contains(&x)
     };
-    if within(u, own.u_bounds(), own.u_period()) && within(v, own.v_bounds(), own.v_period()) {
+    if within(u, surface.u_bounds(), surface.u_period())
+        && within(v, surface.v_bounds(), surface.v_period())
+    {
         (u, v)
     } else {
-        own.parameters_of(point, tol)
+        surface.parameters_of(point, tol)
     }
 }
 

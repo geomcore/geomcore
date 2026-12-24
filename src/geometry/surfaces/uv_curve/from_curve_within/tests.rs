@@ -896,3 +896,24 @@ fn an_ellipse_around_a_full_turn_patch_maps_as_on_its_basis() {
     let patch = cylinder.trimmed((0.0, TAU), (-5.0, 5.0)).unwrap();
     approximated(&patch, &ellipse, 1e-4);
 }
+
+#[test]
+fn test_a_curve_nearly_the_asked_deviation_off_its_surface_is_mapped_in_few_spans() {
+    // A slanted cut of a cylinder, moved off it by 0.6 to 0.9 of the asked
+    // deviation: more than the half a span is held to while splitting helps.
+    let cylinder = Cylinder::new(Point::ORIGIN, Vector::Z, 2.0).unwrap();
+    let normal = Vector::new(0.0, 1.0, 1.0);
+    let major_axis = Vector::new(0.0, 1.0, -1.0);
+    for off in [6e-9, 9e-9] {
+        let (major, minor) = ((2.0 + off) * 2f64.sqrt(), 2.0 + off);
+        let ellipse = Ellipse::new(Point::ORIGIN, normal, major_axis, major, minor).unwrap();
+        let mapped = curve_3d_to_uv_within(&cylinder, &ellipse, 1e-8, Tolerance::DEFAULT).unwrap();
+        assert!(
+            mapped.deviation() <= 1e-8,
+            "{off:e}: {}",
+            mapped.deviation()
+        );
+        let pole_count = mapped.curve().poles().len();
+        assert!(pole_count < 1000, "{off:e}: {pole_count} poles");
+    }
+}
