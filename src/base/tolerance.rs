@@ -148,6 +148,14 @@ impl Tolerance {
         (self.confusion / extent).max(self.angular)
     }
 
+    /// How far geometry reaching `extent` from the pivot of a turn is taken
+    /// to reach: across the model at most, so an unbounded shape has a
+    /// reach. A turn by the sine `s` moves it by `s` times that, a length
+    /// that adds to its offset (ADR 0062).
+    pub(crate) fn reach(&self, extent: f64) -> f64 {
+        extent.min(self.confusion / self.angular)
+    }
+
     /// The parameter width `last - first` of `bounds`, over which a
     /// derivative is measured by [`Self::is_negligible_derivative`]. An
     /// unbounded range is measured across the model instead: the model

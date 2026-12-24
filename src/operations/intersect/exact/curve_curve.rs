@@ -1,8 +1,10 @@
 //! Exact intersections of two elementary curves, in space and in the
 //! plane: one result type per pair, solved in closed form.
 
-use super::conic::Conic;
-use super::nearest_approach::{NearestApproach, nearest_approaches};
+use super::conic::{Conic, lies_in_plane};
+use super::nearest_approach::{
+    NearestApproach, nearest_approaches, nearly_coplanar, with_flattened_approaches,
+};
 use crate::geometry::curves::ParametricCurve;
 use crate::geometry::curves::ParametricCurve2D;
 use crate::geometry::curves::PointExtrema;
@@ -13,8 +15,8 @@ use crate::operations::intersect::{
     CurveCurveHit, ImplicitConic, LinePlaneIntersection, PlacedConic,
 };
 use crate::{
-    Circle, Circle2D, Ellipse, Hyperbola, IntersectExact, Line, Line2D, Parabola, Plane, Point,
-    Point2D, Tolerance, Vector2D,
+    Circle, Circle2D, Ellipse, Hyperbola, InlineList, IntersectExact, Line, Line2D, Parabola,
+    Plane, Point, Point2D, Tolerance, Vector2D,
 };
 /// Result of intersecting two 2D lines.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -267,6 +269,10 @@ impl IntersectExact<Circle> for Line {
         let plane = Plane::from_frame(circle.frame());
         match line_meets_plane_near(self, &plane, circle.center(), circle.radius(), tol) {
             LinePlaneIntersection::Point(t, p) => {
+                let sine = self.direction().dot(plane.normal_direction());
+                if nearly_coplanar(sine * sine, circle.radius(), tol) {
+                    return line_near_circle_plane(self, circle, &plane, (t, p), tol);
+                }
                 if circle.contains(p, tol) {
                     LineCircleIntersection::Tangent(t, p)
                 } else {
@@ -285,22 +291,7 @@ impl IntersectExact<Circle> for Line {
             }
             LinePlaneIntersection::Parallel => LineCircleIntersection::Empty,
             LinePlaneIntersection::Coincident => {
-                // The line in the circle's frame coordinates, through its
-                // point closest to the centre.
-                let (x, y) = (plane.frame().x_direction(), plane.frame().y_direction());
-                let (d, w) = (
-                    self.direction(),
-                    self.point_at(self.parameter_of(circle.center(), tol)) - circle.center(),
-                );
-                let Ok(l2) = Line2D::new(
-                    Point2D::new(w.dot(x), w.dot(y)),
-                    Vector2D::new(d.dot(x), d.dot(y)),
-                ) else {
-                    return LineCircleIntersection::Empty;
-                };
-                let c2 = Circle2D::new(Point2D::ORIGIN, circle.radius())
-                    .expect("radius is non-negative by construction");
-                match l2.intersect_exact(&c2, tol) {
+                match line_flattened_onto_circle(self, circle, &plane, tol) {
                     LineCircle2DIntersection::Points((_, p1), (_, p2)) => {
                         let (q1, q2) = (plane.point_at(p1.x, p1.y), plane.point_at(p2.x, p2.y));
                         LineCircleIntersection::Points(
@@ -369,6 +360,7 @@ impl IntersectExact<Ellipse> for Line {
             origin: ellipse.center(),
             implicit: ImplicitConic::ellipse(ellipse.major_radius(), ellipse.minor_radius()),
             extent: ellipse.major_radius().max(ellipse.minor_radius()),
+            least_radius: ellipse.shape().least_radius(),
         };
         line_meets_placed_conic(
             self,
@@ -415,6 +407,7 @@ impl IntersectExact<Parabola> for Line {
             origin: parabola.apex(),
             implicit: ImplicitConic::parabola(parabola.focal_distance()),
             extent: f64::INFINITY,
+            least_radius: parabola.shape().least_radius(),
         };
         line_meets_placed_conic(
             self,
@@ -461,6 +454,7 @@ impl IntersectExact<Hyperbola> for Line {
             origin: hyperbola.center(),
             implicit: ImplicitConic::hyperbola(hyperbola.major_radius(), hyperbola.minor_radius()),
             extent: f64::INFINITY,
+            least_radius: hyperbola.shape().least_radius(),
         };
         line_meets_placed_conic(
             self,
@@ -647,16 +641,14 @@ impl IntersectExact<Circle> for Circle {
     }
 }
 
-/// Whether `circle` lies in the plane of `host`: its centre is on that
-/// plane and turning its normal onto the host's moves it by at most the
-/// confusion tolerance.
+/// Whether `circle` lies in the plane of `host` (see [`lies_in_plane`]).
 fn lies_in_plane_of(circle: &Circle, host: &Circle, tol: Tolerance) -> bool {
-    // Parallelism ignores the sign of either axis. Taking the frame
-    // axes directly avoids computing both circles' handedness.
-    circle.frame().z_direction().is_parallel(
-        host.frame().z_direction(),
-        tol.angular_for_extent(circle.radius()),
-    ) && Plane::from_frame(host.frame()).contains(circle.center(), tol)
+    lies_in_plane(
+        &Plane::from_frame(host.frame()),
+        circle.frame(),
+        circle.radius(),
+        tol,
+    )
 }
 
 impl IntersectExact<Circle2D> for Circle2D {
@@ -721,10 +713,101 @@ impl IntersectExact<Circle2D> for Circle2D {
     }
 }
 
+/// `line` against `circle`, the line flattened into the circle's plane:
+/// its points in the plane's coordinates.
+#[inline(always)]
+fn line_flattened_onto_circle(
+    line: &Line,
+    circle: &Circle,
+    plane: &Plane,
+    tol: Tolerance,
+) -> LineCircle2DIntersection {
+    // Through the line's point closest to the centre.
+    let (x, y) = (plane.frame().x_direction(), plane.frame().y_direction());
+    let (d, w) = (
+        line.direction(),
+        line.point_at(line.parameter_of(circle.center(), tol)) - circle.center(),
+    );
+    let Ok(flattened) = Line2D::new(
+        Point2D::new(w.dot(x), w.dot(y)),
+        Vector2D::new(d.dot(x), d.dot(y)),
+    ) else {
+        return LineCircle2DIntersection::Empty;
+    };
+    let image = Circle2D::new(Point2D::ORIGIN, circle.radius())
+        .expect("radius is non-negative by construction");
+    flattened.intersect_exact(&image, tol)
+}
+
+/// `line` against `circle`, nearly in its plane, which it crosses at
+/// `(t, p)`: the line may pass within confusion of the circle twice, away
+/// from there (see [`nearly_coplanar`]).
+#[cold]
+#[inline(never)]
+fn line_near_circle_plane(
+    line: &Line,
+    circle: &Circle,
+    plane: &Plane,
+    (t, p): (f64, Point),
+    tol: Tolerance,
+) -> LineCircleIntersection {
+    let start = |x: f64, y: f64| {
+        let q = plane.point_at(x, y);
+        (line.parameter_of(q, tol), circle.parameter_of(q, tol))
+    };
+    let mut starts: InlineList<(f64, f64), 2> = InlineList::new();
+    match line_flattened_onto_circle(line, circle, plane, tol) {
+        LineCircle2DIntersection::Points((_, p1), (_, p2)) => {
+            starts.push(start(p1.x, p1.y));
+            starts.push(start(p2.x, p2.y));
+        }
+        LineCircle2DIntersection::Tangent(_, p) => starts.push(start(p.x, p.y)),
+        LineCircle2DIntersection::Empty => {}
+    }
+    let found = crossing_or_approaches(
+        line,
+        circle,
+        (t, p, circle.foot_parameter(p, tol)),
+        circle.contains(p, tol),
+        tol,
+    );
+    match with_flattened_approaches(line, circle, found, &starts, tol)[..] {
+        [near] => LineCircleIntersection::Tangent(near.first_parameter, near.point),
+        [one, other] => LineCircleIntersection::Points(
+            (one.first_parameter, one.point),
+            (other.first_parameter, other.point),
+        ),
+        _ => LineCircleIntersection::Empty,
+    }
+}
+
+/// Where `line` meets `curve` at its crossing `(t, p)` of the curve's
+/// plane, `s` the curve's parameter there, when it `holds` the point, else
+/// where they come nearest from there.
+fn crossing_or_approaches(
+    line: &Line,
+    curve: &impl ParametricCurve,
+    (t, p, s): (f64, Point, f64),
+    holds: bool,
+    tol: Tolerance,
+) -> InlineList<NearestApproach, 2> {
+    if !holds {
+        return nearest_approaches(line, t, curve, s, tol);
+    }
+    let mut found = InlineList::new();
+    found.push(NearestApproach {
+        first_parameter: t,
+        second_parameter: s,
+        point: p,
+    });
+    found
+}
+
 /// How a line meets the plane of a figure reaching `extent` from
-/// `centre`: in the plane when turning the line into it moves the line
-/// by at most `tol.confusion` across the figure, the offset measured
-/// at the line point closest to `centre` (ADR 0006).
+/// `centre`: in the plane when the line's offset, measured at its point
+/// closest to `centre`, and the turn into the plane together move it by at
+/// most `tol.confusion` across the figure (ADR 0006, ADR 0062). Off it
+/// when it stays farther than that all across the figure.
 fn line_meets_plane_near(
     line: &Line,
     plane: &Plane,
@@ -736,12 +819,11 @@ fn line_meets_plane_near(
     let b = n.dot(line.direction());
     let foot = line.parameter_of(centre, tol);
     let c = n.dot(line.point_at(foot) - plane.frame().origin());
-    if b.abs() <= tol.angular_for_extent(extent) {
-        if c.abs() <= tol.confusion {
-            LinePlaneIntersection::Coincident
-        } else {
-            LinePlaneIntersection::Parallel
-        }
+    let (offset, rise) = (c.abs(), b.abs() * tol.reach(extent));
+    if offset + rise <= tol.confusion {
+        LinePlaneIntersection::Coincident
+    } else if rise <= tol.confusion && offset - rise > tol.confusion {
+        LinePlaneIntersection::Parallel
     } else {
         let t = foot - c / b;
         LinePlaneIntersection::Point(t, line.point_at(t))
@@ -769,8 +851,53 @@ fn line_meets_placed_conic(
         point: near.point,
         conic_parameter: near.second_parameter,
     };
+    let d = line.direction();
+    // Coefficients about the line point at parameter t0, centred at the
+    // midpoint of the two roots.
+    let coeffs = |t0: f64| {
+        let w = line.point_at(t0) - conic.origin;
+        conic.implicit.line_substitute(
+            w.dot(conic.x),
+            w.dot(conic.y),
+            d.dot(conic.x),
+            d.dot(conic.y),
+        )
+    };
     match line_meets_plane_near(line, &conic.plane, conic.origin, conic.extent, tol) {
         LinePlaneIntersection::Point(t, p) => {
+            let sine = d.dot(conic.plane.normal_direction());
+            if nearly_coplanar(sine * sine, conic.least_radius, tol) {
+                // The line may pass within confusion of the conic twice,
+                // away from where it crosses the plane: from where it
+                // meets the conic flattened into the plane, or comes
+                // nearest it there.
+                let (qa, qb, _) = coeffs(0.0);
+                let t0 = quadratic_centre(qa, qb, tol);
+                let (qa, qb, qc) = coeffs(t0);
+                let mut starts: InlineList<(f64, f64), 2> = InlineList::new();
+                let mut start = |s: f64| {
+                    let t = t0 + s;
+                    if t.is_finite() {
+                        starts.push((t, conic_parameter_of(line.point_at(t))));
+                    }
+                };
+                match solve_quadratic(qa, qb, qc, tol) {
+                    QuadraticSolution::Two(s1, s2) => {
+                        start(s1);
+                        start(s2);
+                    }
+                    QuadraticSolution::One(s) | QuadraticSolution::Linear(s) => start(s),
+                    QuadraticSolution::Empty => start(-qb / (2.0 * qa)),
+                    QuadraticSolution::Degenerate => {}
+                }
+                let crossing = (t, p, conic_parameter_of(p));
+                let found = crossing_or_approaches(line, curve, crossing, contains(p), tol);
+                return match with_flattened_approaches(line, curve, found, &starts, tol)[..] {
+                    [near] => LineConicIntersection::Tangent(hit(&near)),
+                    [one, other] => LineConicIntersection::Points(hit(&one), hit(&other)),
+                    _ => LineConicIntersection::Empty,
+                };
+            }
             if contains(p) {
                 LineConicIntersection::Tangent(LineConicHit {
                     line_parameter: t,
@@ -789,18 +916,6 @@ fn line_meets_placed_conic(
         }
         LinePlaneIntersection::Parallel => LineConicIntersection::Empty,
         LinePlaneIntersection::Coincident => {
-            let d = line.direction();
-            // Coefficients about the line point at parameter t0,
-            // centred at the midpoint of the two roots.
-            let coeffs = |t0: f64| {
-                let w = line.point_at(t0) - conic.origin;
-                conic.implicit.line_substitute(
-                    w.dot(conic.x),
-                    w.dot(conic.y),
-                    d.dot(conic.x),
-                    d.dot(conic.y),
-                )
-            };
             let (qa, qb, _) = coeffs(0.0);
             let t0 = quadratic_centre(qa, qb, tol);
             let (qa, qb, qc) = coeffs(t0);

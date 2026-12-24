@@ -10,6 +10,7 @@
 //! value.
 
 use crate::geometry::curves::ParametricCurve;
+use crate::operations::intersect::one_contact::curves_stay_together;
 use crate::{InlineList, Point, Tolerance};
 
 /// The most Newton steps of the search.
@@ -172,6 +173,59 @@ where
         Place::at(first, s, second, t),
         tol,
     );
+    found
+}
+
+/// How far the sine of the angle between the planes of two curves, or
+/// between a line and a curve's plane, may pass the size below for the
+/// curves to be read as [nearly coplanar](nearly_coplanar), squared.
+const NEARLY_COPLANAR: f64 = 8.0;
+
+/// Whether curves whose planes meet at an angle of the given sine may come
+/// within confusion of each other twice, away from where one crosses the
+/// other's plane: `radius` is their least radius of curvature.
+///
+/// Flattened into one plane the curves meet twice, `h` either side of
+/// where they are nearest tangency, and part by `h² / 2R` between, `R`
+/// their relative radius of curvature. That is more than confusion, two
+/// contacts rather than one, for `h² > 2R` confusions; and tilted by the
+/// sine `s` they are still within confusion there for `s h` up to one. So
+/// `s² ≤ confusion / 2R`, and `R` is at least half of `radius`.
+#[inline]
+pub(crate) fn nearly_coplanar(sine_squared: f64, radius: f64, tol: Tolerance) -> bool {
+    sine_squared * radius <= NEARLY_COPLANAR * tol.confusion
+}
+
+/// `found`, with the approaches of two [nearly coplanar](nearly_coplanar)
+/// curves reached from `starts`, the parameters where they meet flattened
+/// into one plane: those that are not one contact with an approach already
+/// there, while room remains, ordered along the first curve.
+#[cold]
+#[inline(never)]
+pub(crate) fn with_flattened_approaches<A, B>(
+    first: &A,
+    second: &B,
+    mut found: InlineList<NearestApproach, 2>,
+    starts: &[(f64, f64)],
+    tol: Tolerance,
+) -> InlineList<NearestApproach, 2>
+where
+    A: ParametricCurve + ?Sized,
+    B: ParametricCurve + ?Sized,
+{
+    let parameters = |near: &NearestApproach| (near.first_parameter, near.second_parameter);
+    for &(s, t) in starts {
+        for near in nearest_approaches(first, s, second, t, tol).iter() {
+            if found.len() < 2
+                && !found.iter().any(|kept| {
+                    curves_stay_together(first, second, parameters(kept), parameters(near), tol)
+                })
+            {
+                found.push(*near);
+            }
+        }
+    }
+    found.sort_unstable_by(|a, b| a.first_parameter.total_cmp(&b.first_parameter));
     found
 }
 

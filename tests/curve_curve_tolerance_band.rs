@@ -1410,3 +1410,147 @@ fn test_552_two_circles_report_only_the_closer_approach() {
     assert!((gap - 0.02756).abs() < 1e-4, "{gap}");
     assert!(has_hit_near(&result, 4.26863, 1e-3), "{result:?}");
 }
+
+/// Tilts out of one plane at which two curves meeting `0.1` either side of
+/// the crossing of their planes still pass within a confusion of `1e-7`.
+const SLIGHT_TILTS: [f64; 6] = [0.0, 5e-8, 1e-7, 2e-7, 5e-7, 9e-7];
+
+/// Checks that `result` holds the two hits at `-parameter` and `parameter`
+/// on the first curve, which may start its parameters at zero, and nothing
+/// else.
+fn assert_meets_either_side(
+    result: &GenericCurveCurveIntersection<Point>,
+    parameter: f64,
+    window: f64,
+    context: &str,
+) {
+    assert!(result.overlaps().is_empty(), "{context}: {result:?}");
+    let [one, other] = result.hits() else {
+        panic!("{context}: expected two hits, got {result:?}");
+    };
+    let near = |hit: f64, expected: f64| {
+        (hit - expected).abs() <= window || (hit - expected - std::f64::consts::TAU).abs() <= window
+    };
+    let (low, high) = (one.first_parameter, other.first_parameter);
+    assert!(
+        (near(low, -parameter) && near(high, parameter))
+            || (near(low, parameter) && near(high, -parameter)),
+        "{context}: hits at {low} and {high}, not at {parameter} either side"
+    );
+}
+
+#[test]
+fn test_a_line_tilted_just_out_of_a_circle_plane_keeps_both_hits() {
+    // The line crosses the plane at x = 0, midway between the contacts at
+    // x = 0.0999, where the two are farther apart than anywhere between.
+    for scale in [1e-3, 1.0, 1e3] {
+        let circle = Circle::new(Point::ORIGIN, Vector::Z, scale).unwrap();
+        for tilt in SLIGHT_TILTS {
+            let origin = Point::new(0.0, 0.995 * scale, 0.0);
+            let line = Line::new(origin, Vector::new(1.0, 0.0, tilt)).unwrap();
+            let result = checked!(line, circle, tolerance(1e-7 * scale));
+            let half_chord = (1.0 - 0.995f64.powi(2)).sqrt() * scale;
+            let context = format!("scale {scale:e}, tilt {tilt:e}");
+            assert_meets_either_side(&result, half_chord, 1e-5 * scale, &context);
+        }
+    }
+}
+
+#[test]
+fn test_a_line_crossing_a_circle_plane_at_one_contact_keeps_the_other() {
+    // The line crosses the plane on the circle, and is within confusion of
+    // it again a chord of 0.2 further on, by 0.2 times the tilt.
+    let tol = tolerance(1e-7);
+    let circle = Circle::new(Point::ORIGIN, Vector::Z, 1.0).unwrap();
+    let half_chord = (1.0 - 0.995f64.powi(2)).sqrt();
+    for tilt in [1e-7, 2e-7, 4e-7] {
+        let origin = Point::new(0.0, 0.995, -tilt * half_chord);
+        let line = Line::new(origin, Vector::new(1.0, 0.0, tilt)).unwrap();
+        let result = checked!(line, circle, tol);
+        assert_meets_either_side(&result, half_chord, 1e-5, &format!("tilt {tilt:e}"));
+    }
+}
+
+#[test]
+fn test_circles_tilted_just_out_of_one_plane_keep_both_hits() {
+    for scale in [1e-3, 1.0, 1e3] {
+        let first = Circle::new(Point::ORIGIN, Vector::Z, scale).unwrap();
+        for tilt in SLIGHT_TILTS {
+            let centre = Point::new(1.99 * scale, 0.0, 0.0);
+            let second = Circle::new(centre, Vector::new(0.0, -tilt, 1.0), scale).unwrap();
+            let result = checked!(first, second, tolerance(1e-7 * scale));
+            let context = format!("scale {scale:e}, tilt {tilt:e}");
+            assert_meets_either_side(&result, 0.995f64.acos(), 1e-5, &context);
+        }
+    }
+}
+
+#[test]
+fn test_lines_tilted_just_out_of_the_plane_of_a_conic_keep_both_hits() {
+    let tol = tolerance(1e-7);
+    let frame = Frame::from_axes(Point::ORIGIN, Vector::X, Vector::Y, Vector::Z).unwrap();
+    let ellipse = Ellipse::from_frame(frame, 2.0, 1.0).unwrap();
+    let parabola = Parabola::from_frame(frame, 1.0).unwrap();
+    let hyperbola = Hyperbola::from_frame(frame, 1.0, 1.0).unwrap();
+    for tilt in [0.0, 5e-8, 1e-7, 2e-7, 4e-7] {
+        let along_x = Line::new(Point::new(0.0, 0.995, 0.0), Vector::new(1.0, 0.0, tilt)).unwrap();
+        let result = checked!(along_x, ellipse, tol);
+        let half_chord = 2.0 * (1.0 - 0.995f64.powi(2)).sqrt();
+        assert_meets_either_side(
+            &result,
+            half_chord,
+            1e-5,
+            &format!("ellipse, tilt {tilt:e}"),
+        );
+
+        let along_y = |x: f64| Line::new(Point::new(x, 0.0, 0.0), Vector::new(0.0, 1.0, tilt));
+        let result = checked!(along_y(0.01).unwrap(), parabola, tol);
+        assert_meets_either_side(&result, 0.2, 1e-5, &format!("parabola, tilt {tilt:e}"));
+
+        let result = checked!(along_y(1.01).unwrap(), hyperbola, tol);
+        let half_chord = (1.01f64.powi(2) - 1.0).sqrt();
+        assert_meets_either_side(
+            &result,
+            half_chord,
+            1e-5,
+            &format!("hyperbola, tilt {tilt:e}"),
+        );
+    }
+}
+
+#[test]
+fn test_a_circle_and_an_ellipse_tilted_just_out_of_one_plane_keep_both_hits() {
+    let tol = tolerance(1e-7);
+    let circle = Circle::new(Point::ORIGIN, Vector::Z, 1.0).unwrap();
+    let frame = |tilt: f64| {
+        let (y, z) = (Vector::new(0.0, 1.0, tilt), Vector::new(0.0, -tilt, 1.0));
+        Frame::from_axes(Point::new(2.99, 0.0, 0.0), Vector::X, y, z).unwrap()
+    };
+    let flat = checked!(
+        circle,
+        Ellipse::from_frame(frame(0.0), 2.0, 1.0).unwrap(),
+        tol
+    );
+    let [near_start, _] = flat.hits() else {
+        panic!("expected two hits in one plane, got {flat:?}");
+    };
+    let angle = near_start.first_parameter;
+    for tilt in SLIGHT_TILTS {
+        let ellipse = Ellipse::from_frame(frame(tilt), 2.0, 1.0).unwrap();
+        let context = format!("tilt {tilt:e}");
+        let result = checked!(circle, ellipse, tol);
+        assert_meets_either_side(&result, angle, 1e-5, &context);
+        let reversed = checked!(ellipse, circle, tol);
+        assert_eq!(reversed.hits().len(), 2, "{context}: {reversed:?}");
+    }
+}
+
+#[test]
+fn test_a_line_touching_a_circle_just_out_of_its_plane_meets_it_once() {
+    let circle = Circle::new(Point::ORIGIN, Vector::Z, 1.0).unwrap();
+    for tilt in [0.0, 1e-7, 5e-7, 1e-5, 1e-4] {
+        let line = Line::new(Point::new(0.0, 1.0, 0.0), Vector::new(1.0, 0.0, tilt)).unwrap();
+        let result = checked!(line, circle, tolerance(1e-7));
+        assert_eq!(result.hits().len(), 1, "tilt {tilt:e}: {result:?}");
+    }
+}

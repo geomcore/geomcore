@@ -22,7 +22,9 @@
 //! they lie on the other conic.
 
 use super::near_section::{NEAR, closed_reads_near, near_over_range, read_stretches};
-use super::nearest_approach::{NearestApproach, approaches_over_humps, nearest_approaches};
+use super::nearest_approach::{
+    NearestApproach, approaches_over_humps, nearest_approaches, nearly_coplanar,
+};
 use crate::Direction;
 use crate::geometry::curves::{ParametricCurve, PointExtrema};
 use crate::geometry::surfaces::ParametricSurface;
@@ -31,6 +33,7 @@ use crate::math::numeric::{
     solve_trig_linear,
 };
 use crate::operations::intersect::implicit::{Implicit, QuadricEquation};
+use crate::operations::intersect::one_contact::curves_stay_together;
 use crate::operations::intersect::results::sort_by_parameter;
 use crate::operations::intersect::{
     ConicConicIntersection, ConicSurfaceHit, ConicSurfaceIntersection, CurveCurveHit,
@@ -112,6 +115,19 @@ impl ConicShape {
         match self {
             ConicShape::Ellipse { a, b } => a.max(b),
             ConicShape::Parabola { .. } | ConicShape::Hyperbola { .. } => f64::INFINITY,
+        }
+    }
+
+    /// The least radius of curvature, at the end of the major axis or at
+    /// the apex.
+    pub(crate) fn least_radius(self) -> f64 {
+        match self {
+            ConicShape::Ellipse { a, b } => {
+                let (long, short) = (a.max(b), a.min(b));
+                short * short / long
+            }
+            ConicShape::Parabola { focal } => 2.0 * focal,
+            ConicShape::Hyperbola { a, b } => b * b / a,
         }
     }
 
@@ -288,21 +304,7 @@ impl Quadric for Plane {
     // 4–7% of the plane's conic intersections.
     #[inline(always)]
     fn holds<C: Conic>(&self, conic: &C, tol: Tolerance) -> bool {
-        let frame = conic.frame();
-        let extent = conic.shape().extent();
-        let reach = if extent.is_finite() {
-            extent
-        } else {
-            tol.confusion / tol.angular
-        };
-        let offset = (frame.origin() - self.frame().origin())
-            .dot(self.normal_direction())
-            .abs();
-        let tilt = frame
-            .z_direction()
-            .cross(self.normal_direction())
-            .magnitude();
-        offset + tilt * reach <= tol.confusion
+        lies_in_plane(self, conic.frame(), conic.shape().extent(), tol)
     }
 
     /// Along an ellipse the distance to a plane is `E + C cos t + D sin t`,
@@ -645,6 +647,17 @@ fn keep_approaches<A: Conic, B: Conic>(
     }
 }
 
+/// Whether a figure placed by `frame` and reaching `extent` from its origin
+/// lies in `plane`: its origin's offset and the farthest its tilt can move
+/// a point are together within confusion (ADR 0062).
+#[inline(always)]
+pub(crate) fn lies_in_plane(plane: &Plane, frame: Frame, extent: f64, tol: Tolerance) -> bool {
+    let normal = plane.normal_direction();
+    let offset = (frame.origin() - plane.frame().origin()).dot(normal).abs();
+    let tilt = frame.z_direction().cross(normal).magnitude();
+    offset + tilt * tol.reach(extent) <= tol.confusion
+}
+
 /// The hits of `conic` on `other` in crossing planes (see
 /// [`conic_conic_hits`]). Kept out of line: the coplanar solve stays small.
 #[inline(never)]
@@ -753,20 +766,22 @@ fn conic_conic_hits<A: Conic, B: Conic>(
             // Distinct parallel planes.
             return Some(hits);
         }
-        return Some(crossing_planes_hits(conic, other, tol));
+        let mut hits = crossing_planes_hits(conic, other, tol);
+        let turn = normal.cross(other_frame.z_direction());
+        let least_radius = conic
+            .shape()
+            .least_radius()
+            .min(other.shape().least_radius());
+        if nearly_coplanar(turn.dot(turn), least_radius, tol) {
+            keep_flattened_approaches(&mut hits, conic, other, tol);
+        }
+        return Some(hits);
     }
-    let origin = frame.origin();
     if same_conic(conic, other, tol) {
         return None;
     }
-    // The other conic's own coordinates, affine in `conic`'s.
-    let (x, y) = (frame.x_direction(), frame.y_direction());
     let (ox, oy) = (other_frame.x_direction(), other_frame.y_direction());
-    let w = origin - other_frame.origin();
-    let section = other.shape().implicit().pulled_back(
-        (w.dot(ox), x.dot(ox), y.dot(ox)),
-        (w.dot(oy), x.dot(oy), y.dot(oy)),
-    );
+    let section = section_by_flattened(conic, other);
     let touches = |t: f64| other.contains(conic.point_at(t), tol);
     let candidates = section_candidates(conic, section, false, |_, _| None, touches, tol);
     // The other conic's equation at `conic`'s point at `t`: its sign says
@@ -800,6 +815,53 @@ fn conic_conic_hits<A: Conic, B: Conic>(
         }
     }
     Some(hits)
+}
+
+/// The implicit equation of `other`, flattened into `conic`'s plane, in
+/// `conic`'s frame coordinates.
+#[inline(always)]
+fn section_by_flattened<A: Conic, B: Conic>(conic: &A, other: &B) -> ImplicitConic {
+    let (frame, other_frame) = (conic.frame(), other.frame());
+    // The other conic's own coordinates, affine in `conic`'s.
+    let (x, y) = (frame.x_direction(), frame.y_direction());
+    let (ox, oy) = (other_frame.x_direction(), other_frame.y_direction());
+    let w = frame.origin() - other_frame.origin();
+    other.shape().implicit().pulled_back(
+        (w.dot(ox), x.dot(ox), y.dot(ox)),
+        (w.dot(oy), x.dot(oy), y.dot(oy)),
+    )
+}
+
+/// Adds to `hits` the approaches of two [nearly coplanar](nearly_coplanar)
+/// conics reached from where they meet flattened into one plane, those
+/// that are not one contact with a hit already there: they may pass within
+/// confusion of each other away from where one crosses the other's plane.
+#[cold]
+#[inline(never)]
+fn keep_flattened_approaches<A: Conic, B: Conic>(
+    hits: &mut InlineList<CurveCurveHit, 4>,
+    conic: &A,
+    other: &B,
+    tol: Tolerance,
+) {
+    let (centre, normal) = (other.frame().origin(), other.frame().z_direction());
+    let touches = |t: f64| {
+        let p = conic.point_at(t);
+        other.contains(p - normal * (p - centre).dot(normal), tol)
+    };
+    let section = section_by_flattened(conic, other);
+    for &(t, _) in section_candidates(conic, section, false, |_, _| None, touches, tol).iter() {
+        let start = other.foot_parameter(conic.point_at(t), tol);
+        for near in nearest_approaches(conic, t, other, start, tol).iter() {
+            let parameters = (near.first_parameter, near.second_parameter);
+            if !hits.iter().any(|kept| {
+                let kept = (kept.first_parameter, kept.second_parameter);
+                curves_stay_together(conic, other, kept, parameters, tol)
+            }) {
+                keep_approaches(hits, &[*near], conic, other, tol);
+            }
+        }
+    }
 }
 
 /// The most doublings of the step that looks for a sign change of the
@@ -1253,6 +1315,8 @@ pub(crate) struct PlacedConic {
     /// How far the conic reaches from its origin: infinite for a parabola
     /// or a hyperbola.
     pub extent: f64,
+    /// The conic's least radius of curvature.
+    pub least_radius: f64,
 }
 
 #[cfg(test)]
