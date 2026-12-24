@@ -92,3 +92,28 @@ fn test_a_cylinder_meets_a_wall_along_its_rulings() {
         .fold(f64::INFINITY, f64::min);
     assert!(away <= 1e-6, "the shared point is {away} from the curves");
 }
+
+#[test]
+fn test_an_open_cone_meets_a_wall_along_its_circles() {
+    let point = |[x, y, z]: [f64; 3]| Point::new(x, y, z);
+    let vector = |[x, y, z]: [f64; 3]| Vector::new(x, y, z);
+    let cone = Cone::new(
+        point([1.0376497, -6.3677266, -4.2321366]),
+        vector([0.14083950027707215, 0.7157959014081782, -0.6839594013455464]),
+        1.0206341,
+        0.7100454,
+    )
+    .unwrap();
+    let circle = Circle::new(
+        point([-4.5332971, -5.3498679, -7.6694601]),
+        vector([-0.7862722973859042, -0.1334506995563205, 0.603296597994238]),
+        4.392749,
+    )
+    .unwrap();
+    let rulings = vector([0.7023406060615647, -0.6086256052527554, -0.3691782031861999]);
+    let wall = ExtrusionSurface::new(circle.into(), rulings).unwrap();
+    let cone = TrimmedSurface::new(cone, (0.6200661, 2.7360242), (0.0, 3.0)).unwrap();
+    let wall = TrimmedSurface::new(wall, (0.6283185, 5.0265482), (0.0, 3.0)).unwrap();
+    let found = cone.intersect(&wall, TOL);
+    assert_eq!(found.curves().len(), 1);
+}

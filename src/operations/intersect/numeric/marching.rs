@@ -93,9 +93,10 @@ use tracer::{Cut, Trace, Tracer, chord_deviation};
 /// A plane, cylinder or cone against a swept surface of a bounded profile
 /// is seeded the same way: from 24 iso-curves of the swept surface, the
 /// rulings of an extrusion or the circles of a surface of revolution, met
-/// in closed form; and, for the curves running along those, from 12 of
-/// the elementary side, a plane's lines each way or the circles of a
-/// cylinder or cone, met by the search by pieces.
+/// in closed form; and, for the curves running along those, from 12 each
+/// way of the elementary side, a plane's lines or the rulings and circles
+/// of a cylinder or cone, met by the search by pieces, the lines inside
+/// `within` only.
 ///
 /// Otherwise (a torus against a torus, any other pair with a swept
 /// surface, or a surface defined outside the crate) seeds come from both parameter grids (unbounded

@@ -3,7 +3,7 @@
 
 use super::level_extrema::extremum_seeds;
 use super::pair::{SurfacePair, swap, unit_normal};
-use crate::geometry::curves::{Curve, ElementaryCurve, ParametricCurve};
+use crate::geometry::curves::{Curve, ElementaryCurve, ParametricCurve, TrimmedCurve};
 use crate::geometry::surfaces::parametric_surface::reference_widths;
 use crate::geometry::surfaces::{
     BSplineSurface, ElementarySurface, ExtrusionSurface, ParametricSurface, RevolutionSurface,
@@ -12,9 +12,12 @@ use crate::geometry::surfaces::{
 use crate::math::numeric::boxtree::Aabb;
 use crate::math::numeric::brent_minimum;
 use crate::operations::intersect::CurveSurfaceIntersection;
+use crate::operations::intersect::numeric::pairs_with_bspline::inside;
 use crate::operations::intersect::numeric::patch_pairs;
-use crate::operations::intersect::numeric::surface_patches::{SurfacePatches, pair_patches};
-use crate::operations::intersect::routing::route_curve_surface;
+use crate::operations::intersect::numeric::surface_patches::{
+    SurfacePatches, aabb, grown, pair_patches,
+};
+use crate::operations::intersect::routing::{CurveOperand, route_curve_surface};
 use crate::{BoundingBox, HasBoundingBox, Point, Tolerance};
 
 /// Where a trace may start.
@@ -483,11 +486,11 @@ where
 /// Iso-curves seeding from one side.
 const ISO_CURVE_COUNT: usize = 24;
 
-/// Iso-curves of an elementary side seeding against a swept surface, each
-/// a search by pieces rather than a closed form. They cross the curves
-/// running along the swept surface's own [`ISO_CURVE_COUNT`] iso-curves,
-/// which cross all the others. On 45,000 random pairs, 12 lost no curve
-/// that 24 found, and 8 did.
+/// Iso-curves each way of an elementary side seeding against a swept
+/// surface, each a search by pieces rather than a closed form. They cross
+/// the curves running along the swept surface's own [`ISO_CURVE_COUNT`]
+/// iso-curves, which cross all the others. On 45,000 random pairs, 12 lost
+/// no curve that 24 found, and 8 did.
 const SEARCHED_ISO_CURVE_COUNT: usize = 12;
 
 /// Which parameter an iso-curve holds fixed.
@@ -539,7 +542,10 @@ impl<'a> SeedTarget<'a> {
         curve.ok()?.as_elementary()
     }
 
-    fn intersect(self, curve: &ElementaryCurve, tol: Tolerance) -> CurveSurfaceIntersection {
+    fn intersect<C>(self, curve: &C, tol: Tolerance) -> CurveSurfaceIntersection
+    where
+        C: CurveOperand<Basis = ElementaryCurve>,
+    {
         match self {
             SeedTarget::Elementary(surface) => route_curve_surface(curve, &surface, tol),
             SeedTarget::BSpline(surface) => route_curve_surface(curve, surface, tol),
@@ -609,7 +615,19 @@ fn family_seeds(
         let Some(curve) = own.iso_curve(direction, value) else {
             continue;
         };
-        let result = other.intersect(&curve, tol);
+        // A seed outside the caller's box is not traced, so a line is
+        // searched on a swept surface only inside the box.
+        let part = match within {
+            Some(bounds) if other.is_swept() => inside(curve, &grown(&aabb(bounds), tol)),
+            _ => None,
+        };
+        let result = match part {
+            Some((low, high)) => match TrimmedCurve::new(curve, low, high) {
+                Ok(part) => other.intersect(&part, tol),
+                Err(_) => continue,
+            },
+            None => other.intersect(&curve, tol),
+        };
         let hits = result
             .hits()
             .iter()
@@ -694,10 +712,7 @@ fn seeding_iso_values(
             None => vec![(IsoDirection::U, 0.0), (IsoDirection::V, 0.0)],
         },
         ElementarySurface::Cylinder(_) | ElementarySurface::Cone(_) => {
-            // A swept surface's own iso-curves cross what these would.
-            let rulings = periodic(tau)
-                .filter(|_| !other.is_swept())
-                .map(|u| (IsoDirection::U, u));
+            let rulings = periodic(tau).map(|u| (IsoDirection::U, u));
             // Circles across the other surface's box, or the one at `v = 0`
             // against an unbounded surface (which a ruling may run
             // alongside, as for two cylinders with parallel axes).
