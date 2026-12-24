@@ -3707,9 +3707,9 @@ trait CurveFamily: Copy {
             }
         }
         let seconds = a.second_derivatives.zip(b.second_derivatives);
-        [0.25, 0.5, 0.75]
-            .into_iter()
-            .fold((0.0, 0.0), |(worst, worst_off): (f64, f64), s: f64| {
+        let (worst, worst_off, sum) = [0.25, 0.5, 0.75].into_iter().fold(
+            (0.0, 0.0, 0.0),
+            |(worst, worst_off, sum): (f64, f64, f64), s: f64| {
                 // The cubic's weights, or the quintic's with those of the
                 // second derivatives apart.
                 let ([h0, h1, h2, h3], second_weights) = match seconds {
@@ -3746,20 +3746,23 @@ trait CurveFamily: Copy {
                 };
                 let parameter = a.parameter + (b.parameter - a.parameter) * s;
                 let mut off = self.surface_point(0, uv(0)).distance(point);
+                let mut sum = sum + off;
                 if self.second_parameters_fit() {
-                    off = off.max(self.surface_point(1, uv(1)).distance(point));
+                    let second = self.surface_point(1, uv(1)).distance(point);
+                    sum += second;
+                    off = off.max(second);
                 }
                 let error = self.distance(component, point, parameter, (a, b), ahead);
-                // A point the closed form cannot give is as far as can be.
-                let farther = |worst: f64, by: f64| {
-                    if by.is_nan() {
-                        f64::INFINITY
-                    } else {
-                        worst.max(by)
-                    }
-                };
-                (farther(farther(worst, error), off), farther(worst_off, off))
-            })
+                (worst.max(error).max(off), worst_off.max(off), sum + error)
+            },
+        );
+        // A point the closed form cannot give is as far as can be. The
+        // maxima pass over a NaN, their sum does not.
+        if sum.is_nan() {
+            (f64::INFINITY, f64::INFINITY)
+        } else {
+            (worst, worst_off)
+        }
     }
 
     /// Appends the samples after `a` up to `b`, marching from `a` with a
