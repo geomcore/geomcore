@@ -17,7 +17,9 @@ pub enum FrameConstructionError {
     ParallelDirections,
     /// Two directions that should be orthogonal are not.
     NotOrthogonal,
-    /// The origin or a direction has a NaN or infinite coordinate.
+    /// The origin or a direction has a NaN or infinite coordinate, or a
+    /// direction is too long for its squared length to be finite (above
+    /// about 1e154).
     NonFinite,
 }
 
@@ -27,7 +29,9 @@ impl fmt::Display for FrameConstructionError {
             FrameConstructionError::NullDirection => "direction has zero length",
             FrameConstructionError::ParallelDirections => "directions are parallel",
             FrameConstructionError::NotOrthogonal => "directions are not orthogonal",
-            FrameConstructionError::NonFinite => "a coordinate is NaN or infinite",
+            FrameConstructionError::NonFinite => {
+                "a coordinate is NaN or infinite, or a direction too long to measure"
+            }
         };
         f.write_str(message)
     }
@@ -104,7 +108,7 @@ impl Axis {
     /// The body of [`new`](Self::new) over plain vectors, compiled
     /// once: only the conversion of its arguments is generic.
     fn new_with_vectors(origin: Point, direction: Vector) -> Result<Axis, FrameConstructionError> {
-        if !origin.is_finite() || !direction.is_finite() {
+        if !origin.is_finite() || !direction.has_finite_length() {
             return Err(FrameConstructionError::NonFinite);
         }
         let direction = direction
@@ -389,7 +393,7 @@ impl Frame {
         z_direction: Vector,
         x_hint: Vector,
     ) -> Result<Frame, FrameConstructionError> {
-        if !origin.is_finite() || !z_direction.is_finite() || !x_hint.is_finite() {
+        if !origin.is_finite() || !z_direction.has_finite_length() || !x_hint.has_finite_length() {
             return Err(FrameConstructionError::NonFinite);
         }
         let z_dir = z_direction
@@ -451,7 +455,7 @@ impl Frame {
         origin: Point,
         z_direction: Vector,
     ) -> Result<Frame, FrameConstructionError> {
-        if !origin.is_finite() || !z_direction.is_finite() {
+        if !origin.is_finite() || !z_direction.has_finite_length() {
             return Err(FrameConstructionError::NonFinite);
         }
         let z_dir = z_direction
@@ -534,9 +538,9 @@ impl Frame {
         z_direction: Vector,
     ) -> Result<Frame, FrameConstructionError> {
         if !origin.is_finite()
-            || !x_direction.is_finite()
-            || !y_direction.is_finite()
-            || !z_direction.is_finite()
+            || !x_direction.has_finite_length()
+            || !y_direction.has_finite_length()
+            || !z_direction.has_finite_length()
         {
             return Err(FrameConstructionError::NonFinite);
         }
@@ -842,7 +846,7 @@ impl Axis2D {
         origin: Point2D,
         direction: Vector2D,
     ) -> Result<Axis2D, FrameConstructionError> {
-        if !origin.is_finite() || !direction.is_finite() {
+        if !origin.is_finite() || !direction.has_finite_length() {
             return Err(FrameConstructionError::NonFinite);
         }
         let direction = direction
@@ -1112,7 +1116,10 @@ impl Frame2D {
         x_direction: Vector2D,
         y_direction: Vector2D,
     ) -> Result<Frame2D, FrameConstructionError> {
-        if !origin.is_finite() || !x_direction.is_finite() || !y_direction.is_finite() {
+        if !origin.is_finite()
+            || !x_direction.has_finite_length()
+            || !y_direction.has_finite_length()
+        {
             return Err(FrameConstructionError::NonFinite);
         }
         let x_dir = x_direction
@@ -1163,7 +1170,7 @@ impl Frame2D {
         origin: Point2D,
         x_direction: Vector2D,
     ) -> Result<Frame2D, FrameConstructionError> {
-        if !origin.is_finite() || !x_direction.is_finite() {
+        if !origin.is_finite() || !x_direction.has_finite_length() {
             return Err(FrameConstructionError::NonFinite);
         }
         let x_dir = x_direction

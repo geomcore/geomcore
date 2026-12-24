@@ -131,7 +131,7 @@ macro_rules! curve {
                             .collect();
                         return Ok(projections.into_pyobject(py)?.into_any().unbind());
                     }
-                    $crate::intersect::extrema(slf.as_any(), other, tol)
+                    $crate::intersect::extrema(slf.as_any(), other, tol, $crate::intersect::EXTREMA_TAKES)
                 }
 
                 /// The minimum distance to `other`, a curve or a surface: the
@@ -150,6 +150,7 @@ macro_rules! curve {
                         slf.as_any(),
                         other,
                         tolerance(tol),
+                        $crate::intersect::MINIMUM_DISTANCE_TAKES,
                     )?, slf.py())
                 }
             }
@@ -245,7 +246,7 @@ macro_rules! curve_2d {
                             .collect();
                         return Ok(projections.into_pyobject(py)?.into_any().unbind());
                     }
-                    $crate::intersect::extrema_2d(slf.as_any(), other, tol)
+                    $crate::intersect::extrema_2d(slf.as_any(), other, tol, $crate::intersect::EXTREMA_2D_TAKES)
                 }
 
                 /// The minimum distance to `other`, a 2D curve: the closest of
@@ -264,6 +265,7 @@ macro_rules! curve_2d {
                         slf.as_any(),
                         other,
                         tolerance(tol),
+                        $crate::intersect::MINIMUM_DISTANCE_2D_TAKES,
                     )?, slf.py())
                 }
             }
@@ -317,7 +319,7 @@ macro_rules! curve_methods {
                 arrays::point_array(py, points.into_iter())
             }
 
-            /// Evaluate the derivative of the given order (>= 1) at `u`.
+            /// Evaluate the derivative of the given order (1 to 1000) at `u`.
             fn derivative(&self, u: f64, order: u32) -> PyResult<$vector> {
                 check_curve_order(order)?;
                 Ok($vector(self.0.derivative(u, order)))
@@ -727,8 +729,8 @@ macro_rules! parametric_surface {
             }
 
             /// Evaluate the partial derivative of order (du, dv), with
-            /// du+dv >= 1: of every order on the plane, cylinder, cone,
-            /// sphere and torus, and du+dv <= 2 on the other surfaces.
+            /// 1 <= du+dv <= 1000, or <= 2 on a surface with an
+            /// `OffsetSurface` in it.
             fn derivative(&self, u: f64, v: f64, du: u32, dv: u32) -> PyResult<PyVector> {
                 check_surface_order(&self.0, du, dv)?;
                 Ok(PyVector(self.0.derivative(u, v, du, dv)))
@@ -1216,7 +1218,7 @@ macro_rules! parametric_surface {
                         .collect();
                     return Ok(projections.into_pyobject(py)?.into_any().unbind());
                 }
-                $crate::intersect::extrema(slf.as_any(), other, tol)
+                $crate::intersect::extrema(slf.as_any(), other, tol, $crate::intersect::EXTREMA_TAKES)
             }
 
             /// The minimum distance to `other`, a curve or a surface: the
@@ -1232,7 +1234,12 @@ macro_rules! parametric_surface {
                 tol: Option<ToleranceArgument>,
             ) -> PyResult<Py<PyAny>> {
                 $crate::method_sets::closest_of(
-                    $crate::intersect::extrema(slf.as_any(), other, tolerance(tol))?,
+                    $crate::intersect::extrema(
+                        slf.as_any(),
+                        other,
+                        tolerance(tol),
+                        $crate::intersect::MINIMUM_DISTANCE_TAKES,
+                    )?,
                     slf.py(),
                 )
             }

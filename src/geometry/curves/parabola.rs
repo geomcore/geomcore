@@ -418,7 +418,7 @@ impl_for_both_tiers! {
             let py = rel.dot(self.frame.y_direction());
             let f = self.focal_distance();
             let coeffs = [-2.0 * f * py, 2.0 * f - px, 0.0, 0.25 / f];
-            let mut out: Vec<CurveProjection<P>> = real_roots(&coeffs, tol.confusion)
+            let mut out: Vec<CurveProjection<P>> = real_roots(&coeffs, 0.0)
                 .into_iter()
                 .map(|r| {
                     let foot = self.point_at(r.value);

@@ -61,9 +61,19 @@ const INTERSECT_TAKES: &str = "intersect takes a geomcore curve or surface";
 /// What `extrema` takes, leading the `TypeError` for anything else.
 pub(crate) const EXTREMA_TAKES: &str = "extrema takes a Point, a 3D curve or a surface";
 
+/// What `minimum_distance` takes, leading the `TypeError` for anything
+/// else: the distance to a point is `project_point`'s.
+pub(crate) const MINIMUM_DISTANCE_TAKES: &str =
+    "minimum_distance takes a 3D curve or a surface (project_point takes a Point)";
+
+/// What `minimum_distance` takes on a 2D curve, leading the `TypeError` for
+/// anything else.
+pub(crate) const MINIMUM_DISTANCE_2D_TAKES: &str =
+    "minimum_distance of a 2D curve takes a 2D curve (project_point takes a Point2D)";
+
 /// What `extrema` takes on a 2D curve, leading the `TypeError` for
 /// anything else.
-const EXTREMA_2D_TAKES: &str =
+pub(crate) const EXTREMA_2D_TAKES: &str =
     "extrema of a 2D curve takes a Point2D, a sequence of 2 numbers or a 2D curve";
 
 /// The operand `obj` holds, read by type tests that raise nothing on a
@@ -186,14 +196,16 @@ pub(crate) fn intersect(
 /// The extrema of the distance between `first` and `second`, each a 3D
 /// curve or a surface, whole or trimmed, wrapped with both operands. As
 /// for `intersect`, the interpreter lock is released for the search.
+/// `takes` leads the `TypeError` for an operand of another kind.
 pub(crate) fn extrema(
     first: &Bound<'_, PyAny>,
     second: &Bound<'_, PyAny>,
     tol: Tolerance,
+    takes: &str,
 ) -> PyResult<Py<PyAny>> {
     let py = first.py();
-    let a = operand_of(first, false, EXTREMA_TAKES)?;
-    let b = operand_of(second, a.as_surface().is_some(), EXTREMA_TAKES)?;
+    let a = operand_of(first, false, takes)?;
+    let b = operand_of(second, a.as_surface().is_some(), takes)?;
     let (first, second) = (first.clone().unbind(), second.clone().unbind());
     if let (Some(a), Some(b)) = (a.as_surface(), b.as_surface()) {
         let object = PySurfaceSurfaceExtrema {
@@ -232,7 +244,7 @@ pub(crate) fn extrema(
         }
         _ => {
             return Err(PyTypeError::new_err(format!(
-                "{EXTREMA_TAKES}, not a 2D curve ({} and {})",
+                "{takes}, not a 2D curve ({} and {})",
                 first.bind(py).get_type().name()?,
                 second.bind(py).get_type().name()?
             )));
@@ -248,11 +260,12 @@ fn is_curve_2d(obj: &Bound<'_, PyAny>) -> bool {
 
 /// The extrema of the 2D curve `first` with `second`, which must be a 2D
 /// curve too: a `CurveCurveExtrema2D`, or a `TypeError` naming what a 2D
-/// curve's `extrema` takes.
+/// curve's method `takes`.
 pub(crate) fn extrema_2d(
     first: &Bound<'_, PyAny>,
     second: &Bound<'_, PyAny>,
     tol: Tolerance,
+    takes: &str,
 ) -> PyResult<Py<PyAny>> {
     let is_2d =
         second.downcast::<PyTrimmedCurve2D>().is_ok() || curve_2d_classes::of(second).is_some();
@@ -263,11 +276,9 @@ pub(crate) fn extrema_2d(
         } else {
             ""
         };
-        return Err(PyTypeError::new_err(format!(
-            "{EXTREMA_2D_TAKES}, not {name}{tier}"
-        )));
+        return Err(PyTypeError::new_err(format!("{takes}, not {name}{tier}")));
     }
-    extrema(first, second, tol)
+    extrema(first, second, tol, takes)
 }
 
 /// The extrema of two 3D curves passed from Python.

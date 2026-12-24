@@ -130,7 +130,7 @@ def test_anything_else_raises_a_type_error():
     line_2d = Line2D(Point2D(0.0, 0.0), Vector2D(1.0, 0.0))
     with pytest.raises(TypeError, match="not a 2D curve"):
         sphere.extrema(line_2d)  # type: ignore[call-overload]
-    with pytest.raises(TypeError, match="a Point, a 3D curve or a surface, not str"):
+    with pytest.raises(TypeError, match="minimum_distance takes a 3D curve or a surface .*, not str"):
         sphere.minimum_distance("sphere")  # type: ignore[call-overload]
     with pytest.raises(TypeError, match="a Point, a 3D curve or a surface, not int"):
         Line(Point.origin(), Vector.unit_x()).extrema(3)  # type: ignore[call-overload]

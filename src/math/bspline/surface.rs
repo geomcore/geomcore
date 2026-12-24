@@ -277,6 +277,10 @@ pub(crate) fn surface_derivative_of_order(
         curve::basis_derivatives(knots.degree(), &left, &right, &mut ders);
         (first, ders)
     }
+    let (u_degree, v_degree) = (u_knots.degree(), v_knots.degree());
+    if poles.weights.is_none() && (du > u_degree || dv > v_degree) {
+        return Vector::ZERO;
+    }
     let (first_u, u_ders) = basis(u_knots, u, du);
     let (first_v, v_ders) = basis(v_knots, v, dv);
     let n_v = v_knots.pole_count();
@@ -317,13 +321,13 @@ pub(crate) fn surface_derivative_of_order(
     for k in 0..=du {
         for l in 0..=dv {
             let mut value = homogeneous(k, l);
-            for j in 1..=l {
+            for j in 1..=l.min(v_degree) {
                 value = value - derivatives[k][l - j] * (binomial(l, j) * weight(0, j));
             }
-            for i in 1..=k {
+            for i in 1..=k.min(u_degree) {
                 value = value - derivatives[k - i][l] * (binomial(k, i) * weight(i, 0));
                 let mut mixed = Vector::ZERO;
-                for j in 1..=l {
+                for j in 1..=l.min(v_degree) {
                     mixed = mixed + derivatives[k - i][l - j] * (binomial(l, j) * weight(i, j));
                 }
                 value = value - mixed * binomial(k, i);

@@ -631,11 +631,11 @@ impl_for_both_tiers! {
             ];
             // s = -1/r maps the quartic to its reversal with alternating signs.
             let reversed = [coeffs[4], -coeffs[3], coeffs[2], -coeffs[1], coeffs[0]];
-            let mut ts: Vec<(f64, P, f64)> = real_roots(&coeffs, tol.confusion)
+            let mut ts: Vec<(f64, P, f64)> = real_roots(&coeffs, 0.0)
                 .into_iter()
                 .map(|r| 2.0 * r.value.atan())
                 .chain(
-                    real_roots(&reversed, tol.confusion)
+                    real_roots(&reversed, 0.0)
                         .into_iter()
                         .map(|r| std::f64::consts::PI + 2.0 * r.value.atan()),
                 )

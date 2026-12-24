@@ -625,7 +625,7 @@ impl_for_both_tiers! {
             // root and the polynomial alone resolves it only to ~sqrt(eps).
             let g = |t: f64| s2 * t.sinh() * t.cosh() - a * px * t.sinh() - b * py * t.cosh();
             let dg = |t: f64| s2 * (2.0 * t).cosh() - a * px * t.cosh() - b * py * t.sinh();
-            let mut out: Vec<CurveProjection<P>> = real_roots(&coeffs, tol.confusion)
+            let mut out: Vec<CurveProjection<P>> = real_roots(&coeffs, 0.0)
                 .into_iter()
                 .filter(|r| r.value > 0.0)
                 .map(|r| {
