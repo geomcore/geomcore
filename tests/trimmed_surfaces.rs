@@ -717,6 +717,57 @@ fn test_a_line_in_a_square_overlaps_it_across_the_square() {
 }
 
 #[test]
+fn test_a_curve_touching_a_face_at_its_edge_meets_it_there() {
+    // In the plane of the face or tilted out of it, a segment ending on an
+    // edge or a corner, a line through a corner alone, and a circle
+    // touching an edge from outside all share one point with the face.
+    let plane = Plane::new(Point::ORIGIN, Vector::Z).unwrap();
+    let square = plane.trimmed((0.0, 1.0), (0.0, 1.0)).unwrap();
+    let segment = |start: Point, end: Point| {
+        let line = Line::new(start, end - start).unwrap();
+        TrimmedCurve::new(Curve::Line(line), 0.0, start.distance(end)).unwrap()
+    };
+    let edge = Point::new(0.0, 0.5, 0.0);
+    let corner = Point::new(1.0, 1.0, 0.0);
+    for (start, end) in [
+        (Point::new(-1.0, 0.5, 0.0), edge),
+        (edge, Point::new(-1.0, 0.25, 0.0)),
+        (Point::new(-1.0, 0.5, 1.0), edge),
+        (Point::new(2.0, 1.5, 0.0), corner),
+        // Short of the edge by less than confusion.
+        (Point::new(-1.0, 0.5, 0.0), Point::new(-1e-9, 0.5, 0.0)),
+    ] {
+        let result = segment(start, end).intersect(&square, TOL);
+        let [hit] = result.hits() else {
+            panic!("one touch from {start:?} to {end:?}: {result:?}")
+        };
+        assert!(result.overlaps().is_empty() && result.is_complete());
+        let touch = if start == edge { start } else { end };
+        assert!(hit.point.distance(touch) <= TOL.confusion, "{hit:?}");
+        let (u, v) = hit.surface_parameters;
+        assert!((0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v));
+    }
+    let across_the_corner = Line::new(corner, Vector::new(1.0, -1.0, 0.0)).unwrap();
+    let circle = Circle::new(Point::new(-2.0, 0.5, 0.0), Vector::Z, 2.0).unwrap();
+    for (result, touch) in [
+        (across_the_corner.intersect(&square, TOL), corner),
+        (circle.intersect(&square, TOL), edge),
+    ] {
+        let [hit] = result.hits() else {
+            panic!("one touch at {touch:?}: {result:?}")
+        };
+        assert!(result.overlaps().is_empty());
+        assert!(hit.point.distance(touch) <= TOL.confusion, "{hit:?}");
+    }
+    // A segment ending inside, or short of the edge by more, has no touch.
+    let inside = segment(Point::new(-1.0, 0.5, 0.0), Point::new(0.5, 0.5, 0.0));
+    let result = inside.intersect(&square, TOL);
+    assert!(result.hits().is_empty() && result.overlaps().len() == 1);
+    let short = segment(Point::new(-1.0, 0.5, 0.0), Point::new(-1e-3, 0.5, 0.0));
+    assert!(short.intersect(&square, TOL).is_empty());
+}
+
+#[test]
 fn test_a_spline_curve_meets_a_face_numerically_and_is_clipped() {
     // An arch over the plane, crossing it at x = 0.5 and x = 2.5; the
     // square holds the first crossing only.
