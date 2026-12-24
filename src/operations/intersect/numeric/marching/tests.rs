@@ -1002,6 +1002,74 @@ fn test_plane_touching_a_cylinder_patch_traces_a_tangent_ruling() {
     assert!(result.curves().iter().all(|piece| !piece.tangent));
 }
 
+/// A half turn of the cylinder of `radius` about z, from `z = 0` up to
+/// `height`, as a B-spline.
+fn half_cylinder_patch(radius: f64, height: f64) -> crate::BSplineSurface {
+    crate::Cylinder::new(Point::ORIGIN, Vector::Z, radius)
+        .unwrap()
+        .to_bspline_patch((-1.5, 1.5), (0.0, height))
+        .unwrap()
+}
+
+#[test]
+fn test_a_plane_touches_a_cylinder_patch_along_its_ruling_at_any_size() {
+    use crate::Plane;
+    let tol = Tolerance::DEFAULT;
+    for radius in [0.01, 0.1, 1.0, 100.0, 1000.0, 3900.0, 4100.0, 5000.0, 2e4] {
+        let patch = half_cylinder_patch(radius, radius);
+        let plane = Plane::new(Point::new(radius, 0.0, 0.0), Vector::X).unwrap();
+        let result = marching_intersection(&plane, &patch, None, tol);
+        assert_eq!(result.curves().len(), 1, "radius {radius}: {result:?}");
+        assert!(result.curves()[0].tangent, "radius {radius}");
+        let curve = &result.curves()[0].curve;
+        let (start, end) = curve.bounds();
+        let length = curve.point_at(start).distance(curve.point_at(end));
+        assert!(
+            (length - radius).abs() <= 1e-6 * radius.max(1.0),
+            "radius {radius}: the ruling is {length} long"
+        );
+    }
+}
+
+#[test]
+fn test_a_plane_meets_a_low_cylinder_patch_along_its_rulings() {
+    // Crossing it at 0.1 from the axis and touching it, over rulings down
+    // to a hundredth of the first step's length.
+    use crate::Plane;
+    let tol = Tolerance::DEFAULT;
+    for height in [1.0, 0.1, 0.02, 1e-3, 3e-4] {
+        let patch = half_cylinder_patch(1.0, height);
+        for (plane, tangent) in [
+            (Plane::new(Point::new(0.0, 0.1, 0.0), Vector::Y), false),
+            (Plane::new(Point::new(1.0, 0.0, 0.0), Vector::X), true),
+        ] {
+            let result = marching_intersection(&plane.unwrap(), &patch, None, tol);
+            let context = format!("height {height}, tangent {tangent}");
+            assert_eq!(result.curves().len(), 1, "{context}: {result:?}");
+            assert_eq!(result.curves()[0].tangent, tangent, "{context}");
+            let curve = &result.curves()[0].curve;
+            let (start, end) = curve.bounds();
+            let length = curve.point_at(start).distance(curve.point_at(end));
+            assert!((length - height).abs() <= 1e-6, "{context}: {length}");
+        }
+    }
+}
+
+#[test]
+fn test_a_sphere_touching_a_low_cylinder_patch_touches_it_at_a_point() {
+    // The patch around the touch where the two lie within confusion
+    // reaches both ends of the lowest strip.
+    use crate::Sphere;
+    let tol = Tolerance::DEFAULT;
+    for height in [0.02, 1e-3, 3e-4] {
+        let patch = half_cylinder_patch(1.0, height);
+        let sphere = Sphere::new(Point::new(2.0, 0.0, 0.5 * height), 1.0).unwrap();
+        let result = marching_intersection(&sphere, &patch, None, tol);
+        assert!(result.curves().is_empty(), "height {height}: {result:?}");
+        assert_eq!(result.contact_points().len(), 1, "height {height}");
+    }
+}
+
 #[test]
 fn test_sphere_inside_a_cylinder_patch_traces_the_touching_circle() {
     use crate::{Sphere, Torus};

@@ -7,7 +7,7 @@
 //! touch or lie on each other there.
 
 use super::seeding::seed_window;
-use super::tracer::first_step;
+use super::tracer::chord_deviation;
 use crate::Direction;
 use crate::geometry::surfaces::parametric_surface::{partials_span_a_plane, reference_widths};
 use crate::geometry::surfaces::{ElementarySurface, ParametricSurface};
@@ -35,6 +35,93 @@ impl<A, B> Clone for SurfacePair<'_, A, B> {
 }
 
 impl<A, B> Copy for SurfacePair<'_, A, B> {}
+
+/// How two surfaces curve at a point on both: their second fundamental
+/// forms in one orthonormal basis of the first surface's tangent plane, the
+/// second surface's normal turned to agree with the first's.
+pub(super) struct SecondForms {
+    first: SymmetricForm,
+    second: SymmetricForm,
+    normals: (Vector, Vector),
+    basis: (Vector, Vector),
+}
+
+impl SecondForms {
+    /// The difference of the two forms: how the surfaces part from where
+    /// they touch, in each direction.
+    fn difference(&self) -> SymmetricForm {
+        let (SymmetricForm(first), SymmetricForm(second)) = (&self.first, &self.second);
+        SymmetricForm(std::array::from_fn(|k| first[k] - second[k]))
+    }
+
+    /// The greatest normal curvature of either surface, in magnitude.
+    fn sharpest(&self) -> f64 {
+        self.first.greatest().max(self.second.greatest())
+    }
+
+    /// The direction in space of `[s, t]`, coordinates in the basis.
+    fn in_space(&self, [s, t]: [f64; 2]) -> Vector {
+        self.basis.0 * s + self.basis.1 * t
+    }
+}
+
+/// A quadratic form on the tangent plane, `[l, m, n]` for the matrix
+/// `[[l, m], [m, n]]`: a surface's normal curvature in each direction, or
+/// the difference of two surfaces' (see [`SecondForms`]).
+struct SymmetricForm([f64; 3]);
+
+impl SymmetricForm {
+    /// The form's value along the unit direction `[c, s]`.
+    fn along(&self, [c, s]: [f64; 2]) -> f64 {
+        let [l, m, n] = self.0;
+        c * c * l + 2.0 * c * s * m + s * s * n
+    }
+
+    /// The middle of the two eigenvalues, and half their distance.
+    fn mean_and_spread(&self) -> (f64, f64) {
+        let [l, m, n] = self.0;
+        (0.5 * (l + n), (0.25 * (l - n) * (l - n) + m * m).sqrt())
+    }
+
+    /// The lower and the higher eigenvalue.
+    fn eigenvalues(&self) -> [f64; 2] {
+        let (mean, spread) = self.mean_and_spread();
+        [mean - spread, mean + spread]
+    }
+
+    /// The greatest magnitude the form takes in any direction.
+    fn greatest(&self) -> f64 {
+        let (mean, spread) = self.mean_and_spread();
+        spread + mean.abs()
+    }
+
+    /// The smaller magnitude of the two eigenvalues.
+    fn least(&self) -> f64 {
+        let (mean, spread) = self.mean_and_spread();
+        (spread - mean.abs()).abs()
+    }
+
+    /// A unit eigenvector of `eigenvalue`, one of the form's.
+    fn eigenvector(&self, eigenvalue: f64) -> [f64; 2] {
+        let [l, m, n] = self.0;
+        // Both rows of the singular matrix give it: the longer one, the
+        // other being rounding where the eigenvector is an axis.
+        let (x1, y1) = (m, eigenvalue - l);
+        let (x2, y2) = (eigenvalue - n, m);
+        let (s, t) = if x1 * x1 + y1 * y1 >= x2 * x2 + y2 * y2 {
+            (x1, y1)
+        } else {
+            (x2, y2)
+        };
+        let length = s.hypot(t);
+        if length > 0.0 {
+            [s / length, t / length]
+        } else {
+            // A multiple of the identity: every direction is one.
+            [1.0, 0.0]
+        }
+    }
+}
 
 /// The parameter shifts and resolutions of
 /// [`SurfacePair::parameter_shifts`].
@@ -480,17 +567,9 @@ where
         (sine > tol.angular).then(|| (t * (1.0 / sine), sine))
     }
 
-    /// The second fundamental forms of both surfaces at parameters `x`, in
-    /// one orthonormal basis `(e1, e2)` of the first surface's tangent
-    /// plane, the second surface's normal turned to agree with the first's:
-    /// `[[l, m], [m, n]]` for each, with the unit normals and the basis.
-    /// `None` where a normal degenerates.
-    #[allow(clippy::type_complexity)]
-    fn second_forms(
-        &self,
-        x: [f64; 4],
-        tol: Tolerance,
-    ) -> Option<([[f64; 3]; 2], (Vector, Vector), (Vector, Vector))> {
+    /// How both surfaces curve at parameters `x`, or `None` where a normal
+    /// degenerates.
+    pub(super) fn second_forms(&self, x: [f64; 4], tol: Tolerance) -> Option<SecondForms> {
         let (_, [au, av], a2) = self.first.second_derivatives(x[0], x[1]);
         let (_, [bu, bv], b2) = self.second.second_derivatives(x[2], x[3]);
         let na = unit_normal(self.first, au, av, tol)?;
@@ -509,15 +588,44 @@ where
             let [l, mixed, n2] = [suu.dot(n), suv.dot(n), svv.dot(n)];
             let pair =
                 |p: f64, q: f64, r: f64, s: f64| p * r * l + (p * s + q * r) * mixed + q * s * n2;
-            Some([
+            Some(SymmetricForm([
                 pair(a1, b1, a1, b1),
                 pair(a1, b1, a2, b2),
                 pair(a2, b2, a2, b2),
-            ])
+            ]))
         };
-        let first = form(au, av, a2, na)?;
-        let second = form(bu, bv, b2, nb)?;
-        Some(([first, second], (na, nb), (e1, e2)))
+        Some(SecondForms {
+            first: form(au, av, a2, na)?,
+            second: form(bu, bv, b2, nb)?,
+            normals: (na, nb),
+            basis: (e1, e2),
+        })
+    }
+
+    /// The length of a trace's first step where the surfaces curve as
+    /// `forms` tells: the chord deviating by the allowed chord deviation
+    /// (see [`chord_deviation`]) from an arc as sharp as the sharper of the
+    /// two surfaces, or, where they are flatter than that or have no form,
+    /// from one whose radius is the smaller surface's size. Every length is
+    /// the operands' or `tol`'s (ADR 0051); a pair with neither curvature
+    /// nor size steps as an arc across the model would.
+    pub(super) fn first_step(&self, forms: Option<&SecondForms>, tol: Tolerance) -> f64 {
+        let size = self.within.map_or(self.smaller_size, |bounds| {
+            self.smaller_size.min(bounds.diagonal().magnitude())
+        });
+        let model = tol.confusion / tol.angular;
+        let sharpest = forms.map_or(0.0, SecondForms::sharpest);
+        (8.0 * chord_deviation(*self, tol) / sharpest.max(1.0 / size.min(model))).sqrt()
+    }
+
+    /// The difference of normal curvatures below which surfaces touching
+    /// where they curve as `forms` tells osculate: surfaces whose
+    /// curvatures differ by `k` part by `k h^2 / 2` over a step `h`, within
+    /// confusion over a [first step](Self::first_step) `h` when `k <= 2
+    /// confusion / h^2`. That is a share of their own curvature.
+    fn osculation(&self, forms: &SecondForms, tol: Tolerance) -> f64 {
+        let step = self.first_step(Some(forms), tol);
+        2.0 * tol.confusion / (step * step)
     }
 
     /// Where the surfaces touch at parameters `x`, the direction along
@@ -527,46 +635,34 @@ where
     /// forms). `None` where a normal degenerates, or where the surfaces
     /// osculate (see [`osculates`](Self::osculates)).
     pub(super) fn contact_direction(&self, x: [f64; 4], tol: Tolerance) -> Option<Vector> {
-        let ([first, second], _, (e1, e2)) = self.second_forms(x, tol)?;
-        let [p, q, r] = std::array::from_fn(|k| first[k] - second[k]);
-        let spread = (0.25 * (p - r) * (p - r) + q * q).sqrt();
-        let mean = 0.5 * (p + r);
-        if spread + mean.abs() <= osculation(first_step(*self, tol), tol) {
+        let forms = self.second_forms(x, tol)?;
+        let difference = forms.difference();
+        if difference.greatest() <= self.osculation(&forms, tol) {
             return None;
         }
-        // The eigenvalue of smaller magnitude, and its eigenvector.
-        let lambda = if mean >= 0.0 {
-            mean - spread
-        } else {
-            mean + spread
-        };
-        let (x1, y1) = (q, lambda - p);
-        let (x2, y2) = (lambda - r, q);
-        let (s, t) = if x1 * x1 + y1 * y1 >= x2 * x2 + y2 * y2 {
-            (x1, y1)
-        } else {
-            (x2, y2)
-        };
-        if s == 0.0 && t == 0.0 {
-            // Already diagonal with a zero off-diagonal: an axis is the
-            // eigenvector.
-            return Some(if p.abs() <= r.abs() { e1 } else { e2 });
-        }
-        (e1 * s + e2 * t).normalized()
+        // The eigenvalue of smaller magnitude.
+        let [low, high] = difference.eigenvalues();
+        let least = if low + high >= 0.0 { low } else { high };
+        forms.in_space(difference.eigenvector(least)).normalized()
     }
 
     /// Whether the surfaces, touching at parameters `x`, osculate: their
     /// normal curvatures agree in every direction to within
-    /// [`osculation`], so that over a first step they stay within
-    /// confusion of each other. They then lie on each other there, at the
-    /// resolution of marching.
+    /// [`osculation`](Self::osculation), so that over a first step they
+    /// stay within confusion of each other. They then lie on each other
+    /// there, at the resolution of marching.
     pub(super) fn osculates(&self, x: [f64; 4], tol: Tolerance) -> bool {
         self.second_forms(x, tol)
-            .is_some_and(|([first, second], _, _)| {
-                let [p, q, r] = std::array::from_fn(|k| first[k] - second[k]);
-                let spread = (0.25 * (p - r) * (p - r) + q * q).sqrt();
-                spread + (0.5 * (p + r)).abs() <= osculation(first_step(*self, tol), tol)
-            })
+            .is_some_and(|forms| forms.difference().greatest() <= self.osculation(&forms, tol))
+    }
+
+    /// Whether surfaces touching where they curve as `forms` tells keep
+    /// touching along a curve: their normal curvatures agree in one
+    /// direction, to within [`osculation`](Self::osculation). Where they
+    /// touch at a point alone, or their branches cross, they part in every
+    /// direction but the branches'.
+    pub(super) fn keep_touching(&self, forms: &SecondForms, tol: Tolerance) -> bool {
+        forms.difference().least() <= self.osculation(forms, tol)
     }
 
     /// Where the surfaces touch at parameters `x` and their branches of
@@ -577,33 +673,14 @@ where
     /// curve of contact), where they osculate (see
     /// [`osculates`](Self::osculates)), or where a normal degenerates.
     pub(super) fn crossing_branches(&self, x: [f64; 4], tol: Tolerance) -> Option<[Vector; 2]> {
-        let ([first, second], _, (e1, e2)) = self.second_forms(x, tol)?;
-        let [p, q, r] = std::array::from_fn(|k| first[k] - second[k]);
-        let spread = (0.25 * (p - r) * (p - r) + q * q).sqrt();
-        let mean = 0.5 * (p + r);
-        let (low, high) = (mean - spread, mean + spread);
-        if low >= 0.0
-            || high <= 0.0
-            || spread + mean.abs() <= osculation(first_step(*self, tol), tol)
-        {
+        let forms = self.second_forms(x, tol)?;
+        let difference = forms.difference();
+        let [low, high] = difference.eigenvalues();
+        if low >= 0.0 || high <= 0.0 || difference.greatest() <= self.osculation(&forms, tol) {
             return None;
         }
-        // Unit eigenvectors of `high` and `low`, in `(e1, e2)`.
-        let (x1, y1) = (q, high - p);
-        let (x2, y2) = (high - r, q);
-        let (s, t) = if x1 * x1 + y1 * y1 >= x2 * x2 + y2 * y2 {
-            (x1, y1)
-        } else {
-            (x2, y2)
-        };
-        let norm = s.hypot(t);
-        let (s, t) = if norm == 0.0 {
-            if p >= r { (1.0, 0.0) } else { (0.0, 1.0) }
-        } else {
-            (s / norm, t / norm)
-        };
-        let along_high = e1 * s + e2 * t;
-        let along_low = e1 * -t + e2 * s;
+        let [s, t] = difference.eigenvector(high);
+        let (along_high, along_low) = (forms.in_space([s, t]), forms.in_space([-t, s]));
         // `low a^2 + high b^2 = 0` along `a along_low + b along_high`.
         let (a_weight, b_weight) = (high.sqrt(), (-low).sqrt());
         Some([
@@ -641,10 +718,9 @@ where
     /// windows keep the growth from hanging on how many seeds survive:
     /// along the line where two planes meet, every grid sample is a tie at
     /// distance zero, and rounding decides which of them count as minima,
-    /// so a single seed may be all that is left. Never grown by less than
-    /// a first step. Nothing in it is fixed in space (a plane's window is
-    /// measured from its own origin), so a pair moved away from the origin
-    /// traces the same branches.
+    /// so a single seed may be all that is left. Nothing in it is fixed in
+    /// space (a plane's window is measured from its own origin), so a pair
+    /// moved away from the origin traces the same branches.
     fn seeded_box(&self, seeds: &[[f64; 4]], tol: Tolerance) -> BoundingBox {
         let points = BoundingBox::from_points(seeds.iter().map(|&x| self.point(x)));
         let seed_box = points.unwrap_or_else(|| BoundingBox::new(Point::ORIGIN, Point::ORIGIN));
@@ -664,7 +740,7 @@ where
                     tol,
                 )),
         };
-        seed_box.enlarged(growth.max(first_step(*self, tol)))
+        seed_box.enlarged(growth)
     }
 
     /// Whether the surfaces touch at parameters `x` (a point on both)
@@ -686,7 +762,18 @@ where
     /// [`geometric_normal`]): at a sphere's pole; `false` at a singular
     /// point, a cone's apex, which has no normal.
     pub(super) fn grazes(&self, x: [f64; 4], tol: Tolerance) -> bool {
-        let Some(([first, second], (na, nb), (e1, e2))) = self.second_forms(x, tol) else {
+        self.grazes_by(x, self.second_forms(x, tol).as_ref(), tol)
+    }
+
+    /// [`grazes`](Self::grazes) at `x`, where the surfaces curve as `forms`
+    /// tells.
+    pub(super) fn grazes_by(
+        &self,
+        x: [f64; 4],
+        forms: Option<&SecondForms>,
+        tol: Tolerance,
+    ) -> bool {
+        let Some(forms) = forms else {
             // At a pole the parameters give no tangent plane but the
             // geometry does: the surfaces touch where those normals agree.
             let normals = (
@@ -695,16 +782,17 @@ where
             );
             return matches!(normals, (Some(na), Some(nb)) if na.is_parallel(nb, tol.angular));
         };
+        let ((na, nb), (e1, e2)) = (forms.normals, forms.basis);
         let sine = na.cross(nb).magnitude();
         if sine <= tol.angular {
             return true;
         }
         // The unit direction across the intersection in the first
-        // surface's tangent plane, in the basis `(e1, e2)`.
+        // surface's tangent plane.
         let across = na.cross(na.cross(nb) * (1.0 / sine));
-        let (c, s) = (across.dot(e1), across.dot(e2));
-        let curvature = |[l, m, n]: [f64; 3]| c * c * l + 2.0 * c * s * m + s * s * n;
-        sine * sine <= 2.0 * (curvature(first) - curvature(second)).abs() * tol.confusion
+        let direction = [across.dot(e1), across.dot(e2)];
+        let (first, second) = (forms.first.along(direction), forms.second.along(direction));
+        sine * sine <= 2.0 * (first - second).abs() * tol.confusion
     }
 }
 
@@ -814,14 +902,6 @@ impl TraceBox {
     pub(super) fn cuts_branches(self) -> bool {
         matches!(self, TraceBox::Seeded(_))
     }
-}
-
-/// The difference of normal curvatures below which touching surfaces
-/// osculate: surfaces whose curvatures differ by `k` part by `k h^2 / 2`
-/// over a step `h`, within confusion over a first step `h` when `k <= 2
-/// confusion / h^2`.
-fn osculation(first_step: f64, tol: Tolerance) -> f64 {
-    2.0 * tol.confusion / (first_step * first_step)
 }
 
 /// The unit normal of `surface` at `(u, v)` where its geometry has one:
