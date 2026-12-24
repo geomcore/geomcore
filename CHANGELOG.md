@@ -9,6 +9,8 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-24
+
 ### Changed
 
 - A curve that touches a trimmed surface only at its edge, without lying in
@@ -4965,7 +4967,8 @@ Behaviour, in Rust and Python alike:
 - Golden-fixture validation of all numeric results at 1e-7 tolerance, and
   criterion throughput benchmarks (`docs/benchmarks.md`).
 
-[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.56.0...HEAD
+[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.57.0...HEAD
+[0.57.0]: https://github.com/geomcore/geomcore/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/geomcore/geomcore/compare/v0.55.2...v0.56.0
 [0.55.2]: https://github.com/geomcore/geomcore/compare/v0.55.1...v0.55.2
 [0.55.1]: https://github.com/geomcore/geomcore/compare/v0.55.0...v0.55.1
