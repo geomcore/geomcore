@@ -1308,12 +1308,13 @@ fn test_hit_a_hair_past_a_plain_end_of_an_arc_is_kept_at_the_end() {
 
 #[test]
 fn test_excess_past_a_range_end_is_measured_in_space() {
-    // 5e-8 in space is kept, 2e-7 is not, whatever the radius.
+    // 5e-8 in space is kept, 3e-7 is not, whatever the radius: crossed at
+    // 30 degrees, the end then stands 1.5e-7 from the other shape (#595).
     for radius in [10.0, 0.01] {
         for parameter in hits_past_the_end_of_an_arc(radius, 5e-8 / radius) {
             assert_eq!(parameter, Some(PI), "radius {radius}");
         }
-        for parameter in hits_past_the_end_of_an_arc(radius, 2e-7 / radius) {
+        for parameter in hits_past_the_end_of_an_arc(radius, 3e-7 / radius) {
             assert_eq!(parameter, None, "radius {radius}");
         }
     }

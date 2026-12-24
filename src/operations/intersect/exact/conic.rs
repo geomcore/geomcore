@@ -619,8 +619,16 @@ fn keep_approaches<A: Conic, B: Conic>(
     tol: Tolerance,
 ) {
     for near in approaches {
-        let first_parameter = conic.parameter_in_bounds(near.first_parameter, tol);
-        let second_parameter = other.parameter_in_bounds(near.second_parameter, tol);
+        let in_bounds = |tol: Tolerance| {
+            (
+                conic.parameter_in_bounds(near.first_parameter, tol),
+                other.parameter_in_bounds(near.second_parameter, tol),
+            )
+        };
+        let (mut first_parameter, mut second_parameter) = in_bounds(tol);
+        // An approach within confusion of a seam stands on it, unless that
+        // takes the curves' points farther than confusion apart: it then
+        // keeps the parameters it was found at.
         if !stands_together(
             conic,
             first_parameter,
@@ -629,7 +637,10 @@ fn keep_approaches<A: Conic, B: Conic>(
             near.point,
             tol,
         ) {
-            continue;
+            (first_parameter, second_parameter) = in_bounds(Tolerance {
+                confusion: 0.0,
+                ..tol
+            });
         }
         let confusion = point_tolerance(near.point, tol).confusion;
         if hits.len() < 4

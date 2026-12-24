@@ -13,6 +13,8 @@ A line or a conic lying within a few tolerances of an elementary surface substit
 
 The reader is reached in two ways, both behind a cheap test. On a trimmed curve, five samples of the range (its ends first) all within 64 tolerances of the surface send it to the reader before any solver; a plane's exact test of a whole conic in it still goes first. And where a solver puts a contact (a root of multiplicity 2 or more) past a range end, the contact stands for roots merged at a critical point of the substituted equation, not for where the curve comes nearest; the range is then read by its stretches, which find the crossing or the dip inside it. A curve without a range keeps its typed solver, apart from a closed conic within a few tolerances of the surface all around, read as before.
 
+*Amended (#595):* the reader is reached in a third way. Where a solver puts a crossing past a range end and that end itself lies within confusion of the surface, the range is read by its stretches, and the run at the end is one contact there. A curve ending on a face, its vertex rounded to 7 decimals, crosses the face just past its end when the end is on the near side; dropping every crossing more than confusion past the end, measured along the curve, lost that end in 11 to 14 % of random segments and arcs, complete. The test is one evaluation of the curve and one distance for each crossing dropped.
+
 ## Considered options
 
 - **Keep the parameter bands and scale them by the parameter's speed**: rejected. The speed changes along a conic and between parameterisations, and the bands only stood in for a distance, which `touches` reads directly.
