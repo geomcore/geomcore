@@ -37,6 +37,10 @@ the Python distribution are versioned in lockstep.
   patch (#567).
 - A contact at the seam of a closed curve or surface came back twice
   (#568).
+- The distance extrema of a closed curve or surface that has no period (a
+  whole turn of a circle, a clamped spline whose ends meet) gave the
+  minimum at its seam twice, or gave the seam as a minimum where the
+  distance falls on across it (#575).
 - Surfaces answer some queries as curves do (#569): a surface trimmed to a
   whole turn is closed; its continuity is that of the part it keeps;
   projecting a point that is not a number onto a B-spline surface gives an
