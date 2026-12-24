@@ -265,6 +265,31 @@ pub(crate) fn apex_reads_as_on(
         || within_rounding(gap, [cone.anchor(), surface.anchor()], apex, size)
 }
 
+/// Whether surfaces of revolution whose axes miss each other by `miss`,
+/// within `tol.confusion` over the shorter of them, are read as coaxial.
+/// Their sections by a half-plane on the axis cross at an angle of the
+/// given `sine`, the least over the rings where they meet, and the miss
+/// shifts one section against the other by up to itself: the rings move by
+/// up to `miss / sine`. They stand for the curve where that is within
+/// confusion (ADR 0057), or the miss within the rounding of `size` and of
+/// the distances to the rings, no farther than `size` from `centre`, a
+/// point on the axis: as measured where the surfaces nearly touch, so that
+/// a miss the solvers of shapes off their axis would take for no offset
+/// there, a point for the whole ring, never reaches them.
+#[inline]
+pub(crate) fn axes_read_as_one(
+    (first, second): (&impl ContactSurface, &impl ContactSurface),
+    miss: f64,
+    sine: f64,
+    centre: Point,
+    size: f64,
+    tol: Tolerance,
+) -> bool {
+    miss <= tol.confusion * sine
+        || offset_within_rounding(miss, size)
+        || offset_within_placement_rounding((first, second), miss, centre, 3.0 * size)
+}
+
 /// Whether `offset`, computed from lengths up to `size` between surfaces
 /// placed by `anchors`, is within their rounding near `contact`: no
 /// offset. A surface's lengths are measured from its anchor, and its

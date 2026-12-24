@@ -99,6 +99,12 @@ impl<const N: usize> TrigonometricPolynomial<N> {
             c: std::array::from_fn(|j| derivative_1d(&self.c[j])),
         }
     }
+
+    /// How far rounding may put a value of the polynomial off, wherever it
+    /// is read.
+    pub(crate) fn rounding(&self) -> f64 {
+        2.0 * f64::EPSILON * self.c.iter().flatten().map(|c| c.abs()).sum::<f64>()
+    }
 }
 
 #[inline]
@@ -137,8 +143,13 @@ const MOST_BOXES: usize = 200_000;
 /// the polynomials, not of the angles, then moves it.
 const CONVERGED: f64 = 1e-12;
 
-/// How close two zeros are, in angle, to be one.
+/// How close two zeros are, in angle, to be one, and the least width of
+/// one.
 const SAME_ZERO: f64 = 1e-9;
+
+/// The widest a zero is taken, in angle (see [`zero_width`]): past it, its
+/// place says too little.
+const WIDEST_ZERO: f64 = 0.1;
 
 /// The common zeros of `f` and `g` on the torus of angles. With `near`,
 /// only where the polynomial `near.0` can be within `near.1` of zero.
@@ -173,7 +184,7 @@ pub(crate) fn common_zeros<const N: usize>(
                 g: chart_patch(g, u_basis, v_basis),
                 near: near.map(|(h, _)| chart_patch(h, u_basis, v_basis)),
                 corner: [0.0, 0.0],
-                side: 1.0,
+                sides: [1.0, 1.0],
             }];
             while let Some(patch) = stack.pop() {
                 boxes += 1;
@@ -188,32 +199,40 @@ pub(crate) fn common_zeros<const N: usize>(
                 {
                     continue;
                 }
-                if separated(&patch.f, &patch.g) {
+                let slopes = (Slopes::of(&patch.f), Slopes::of(&patch.g));
+                if separated(&slopes) {
                     let centre = patch.angles_at([0.5, 0.5], origin);
-                    if let Some(zero) = newton(f, g, (&f_u, &f_v, &g_u, &g_v), centre)
+                    if let Some((zero, width)) = newton(f, g, (&f_u, &f_v, &g_u, &g_v), centre)
                         && patch.holds(zero, origin)
                     {
-                        push_distinct(&mut zeros.simple, zero);
+                        push_distinct(&mut zeros.simple, zero, width);
                         continue;
                     }
                 }
-                if patch.side <= SMALLEST_BOX {
-                    push_distinct(&mut zeros.clusters, patch.angles_at([0.5, 0.5], origin));
+                if patch.sides[0].max(patch.sides[1]) <= SMALLEST_BOX {
+                    push_distinct(
+                        &mut zeros.clusters,
+                        patch.angles_at([0.5, 0.5], origin),
+                        SAME_ZERO,
+                    );
                     continue;
                 }
-                stack.extend(patch.quarters());
+                match patch.steeper_angle(&slopes) {
+                    Some(along) => stack.extend(patch.halves(along)),
+                    None => stack.extend(patch.quarters()),
+                }
             }
         }
     }
     Some(zeros)
 }
 
-/// Adds `zero` to `zeros` unless one of them is within [`SAME_ZERO`].
-fn push_distinct(zeros: &mut Vec<Angles>, zero: Angles) {
+/// Adds `zero` to `zeros` unless one of them is within `width`.
+fn push_distinct(zeros: &mut Vec<Angles>, zero: Angles, width: f64) {
     let zero = [wrap_angle(zero[0]), wrap_angle(zero[1])];
     if !zeros
         .iter()
-        .any(|other| angular_distance(*other, zero) <= SAME_ZERO)
+        .any(|other| angular_distance(*other, zero) <= width)
     {
         zeros.push(zero);
     }
@@ -229,8 +248,8 @@ pub(crate) fn angular_distance(a: Angles, b: Angles) -> f64 {
     around(a[0], b[0]).max(around(a[1], b[1]))
 }
 
-/// Newton's method on `f = g = 0` from `start`: `None` unless it
-/// converges.
+/// Newton's method on `f = g = 0` from `start`: the zero and its width (see
+/// [`zero_width`]), `None` unless it converges.
 fn newton<const N: usize>(
     f: &TrigonometricPolynomial<N>,
     g: &TrigonometricPolynomial<N>,
@@ -241,7 +260,7 @@ fn newton<const N: usize>(
         &TrigonometricPolynomial<N>,
     ),
     start: Angles,
-) -> Option<Angles> {
+) -> Option<(Angles, f64)> {
     let [mut u, mut v] = start;
     let mut previous = f64::INFINITY;
     for _ in 0..40 {
@@ -264,12 +283,15 @@ fn newton<const N: usize>(
         (u, v) = (u - du, v - dv);
         let step = du.abs().max(dv.abs());
         // Steps that stop shrinking, within one zero's width, are at the
-        // rounding of the polynomials: where they meet at a small angle,
-        // it moves the zero by more than [`CONVERGED`]. Either way, a
-        // simple zero parts the signs of both a zero's width away, as one
-        // where either only touches zero, a double zero, does not.
-        if step <= CONVERGED || (step >= previous && step <= SAME_ZERO) {
-            return parts_signs(f, g, [u, v], SAME_ZERO).then_some([u, v]);
+        // rounding of the polynomials: where they meet at a small angle, or
+        // one hardly varies, it moves the zero by more than [`CONVERGED`].
+        // Either way, a simple zero parts the signs of both a zero's width
+        // away, as one where either only touches zero, a double zero, does
+        // not.
+        if step <= CONVERGED || (step >= previous && step <= WIDEST_ZERO) {
+            let width = zero_width(f, g, [[a, b], [c, d]]);
+            return (step <= width && width <= WIDEST_ZERO && parts_signs(f, g, [u, v], width))
+                .then_some(([u, v], width));
         }
         if step > 1.0 {
             return None;
@@ -277,6 +299,24 @@ fn newton<const N: usize>(
         previous = step;
     }
     None
+}
+
+/// How far, in angle, the rounding of `f` and `g` may move their common
+/// zero, their derivatives there the rows of `jacobian`, twice over so
+/// that both are clear of it that far away; at least [`SAME_ZERO`]. A
+/// torus a hair off the axis of a cylinder it touches gives a polynomial
+/// that varies by that hair along one angle, and its zeros there are read
+/// no better than its rounding over the hair.
+fn zero_width<const N: usize>(
+    f: &TrigonometricPolynomial<N>,
+    g: &TrigonometricPolynomial<N>,
+    [[a, b], [c, d]]: [[f64; 2]; 2],
+) -> f64 {
+    let (of_f, of_g) = (f.rounding(), g.rounding());
+    let determinant = (a * d - b * c).abs();
+    let along_u = (of_f * d.abs() + of_g * b.abs()) / determinant;
+    let along_v = (of_g * a.abs() + of_f * c.abs()) / determinant;
+    SAME_ZERO.max(2.0 * along_u.max(along_v))
 }
 
 /// Whether `f` and `g` each take opposite signs `reach` either way of
@@ -299,21 +339,25 @@ fn parts_signs<const N: usize>(
 }
 
 /// The two polynomials, and the one zeros are kept near, in Bernstein
-/// form on a box of a chart: `corner` and `side` in the chart variables
+/// form on a box of a chart: `corner` and `sides` in the chart variables
 /// over `[0, 1]`.
 struct Patch<const N: usize> {
     f: [[f64; N]; N],
     g: [[f64; N]; N],
     near: Option<[[f64; N]; N]>,
     corner: [f64; 2],
-    side: f64,
+    sides: [f64; 2],
 }
+
+/// How many times more both polynomials vary along one angle of a box than
+/// along the other for the box to be halved along that one alone.
+const MUCH_STEEPER: f64 = 8.0;
 
 impl<const N: usize> Patch<N> {
     /// The angles at the box's point `local`, over `[0, 1]` on it.
     fn angles_at(&self, local: [f64; 2], origin: [f64; 2]) -> Angles {
         std::array::from_fn(|k| {
-            let chart = self.corner[k] + self.side * local[k];
+            let chart = self.corner[k] + self.sides[k] * local[k];
             origin[k] + 2.0 * (2.0 * chart - 1.0).atan()
         })
     }
@@ -323,49 +367,59 @@ impl<const N: usize> Patch<N> {
         (0..2).all(|k| {
             let from = (angles[k] - origin[k] + PI).rem_euclid(2.0 * PI) - PI;
             let chart = 0.5 * ((0.5 * from).tan() + 1.0);
-            let margin = 1e-3 * self.side;
-            chart >= self.corner[k] - margin && chart <= self.corner[k] + self.side + margin
+            let margin = 1e-3 * self.sides[k];
+            chart >= self.corner[k] - margin && chart <= self.corner[k] + self.sides[k] + margin
+        })
+    }
+
+    /// The angle, first (`0`) or second (`1`), along which alone the box is
+    /// halved: the one both polynomials vary much more along. Where they
+    /// nearly vanish along a whole circle of angles, as for a torus a hair
+    /// off the axis of a cylinder it touches, square boxes would have to be
+    /// as small as the band around the circle is narrow, all the way round
+    /// it; boxes as long as the circle and as thin as the band do as well.
+    fn steeper_angle(&self, (f, g): &(Slopes, Slopes)) -> Option<usize> {
+        (0..2).find(|&along| {
+            let across = 1 - along;
+            self.sides[along] > SMALLEST_BOX
+                && [f, g]
+                    .into_iter()
+                    .all(|p| p.steepest(along) > MUCH_STEEPER * p.steepest(across))
+        })
+    }
+
+    /// The box's two halves along one angle.
+    fn halves(&self, along: usize) -> [Patch<N>; 2] {
+        let (f, g) = (split(&self.f, along), split(&self.g, along));
+        let near = self.near.as_ref().map(|near| split(near, along));
+        let mut sides = self.sides;
+        sides[along] *= 0.5;
+        std::array::from_fn(|k| {
+            let mut corner = self.corner;
+            corner[along] += k as f64 * sides[along];
+            Patch {
+                f: f[k],
+                g: g[k],
+                near: near.map(|halves| halves[k]),
+                corner,
+                sides,
+            }
         })
     }
 
     /// The box's four quarters.
     fn quarters(&self) -> [Patch<N>; 4] {
-        let [f00, f01, f10, f11] = quarter(&self.f);
-        let [g00, g01, g10, g11] = quarter(&self.g);
+        let (f, g) = (quarter(&self.f), quarter(&self.g));
         let near = self.near.as_ref().map(quarter);
-        let half = 0.5 * self.side;
+        let sides = self.sides.map(|side| 0.5 * side);
         let [x, y] = self.corner;
-        let pick = |k: usize| near.as_ref().map(|quarters| quarters[k]);
-        [
-            Patch {
-                f: f00,
-                g: g00,
-                near: pick(0),
-                corner: [x, y],
-                side: half,
-            },
-            Patch {
-                f: f01,
-                g: g01,
-                near: pick(1),
-                corner: [x, y + half],
-                side: half,
-            },
-            Patch {
-                f: f10,
-                g: g10,
-                near: pick(2),
-                corner: [x + half, y],
-                side: half,
-            },
-            Patch {
-                f: f11,
-                g: g11,
-                near: pick(3),
-                corner: [x + half, y + half],
-                side: half,
-            },
-        ]
+        std::array::from_fn(|k| Patch {
+            f: f[k],
+            g: g[k],
+            near: near.map(|quarters| quarters[k]),
+            corner: [x + (k / 2) as f64 * sides[0], y + (k % 2) as f64 * sides[1]],
+            sides,
+        })
     }
 }
 
@@ -396,11 +450,29 @@ fn derivative_bounds<const N: usize>(patch: &[[f64; N]; N], along: usize) -> (f6
         })
 }
 
+/// How a polynomial varies over a box: its [`derivative_bounds`] along
+/// each chart variable.
+struct Slopes([(f64, f64); 2]);
+
+impl Slopes {
+    #[inline]
+    fn of<const N: usize>(patch: &[[f64; N]; N]) -> Slopes {
+        Slopes([derivative_bounds(patch, 0), derivative_bounds(patch, 1)])
+    }
+
+    /// The steepest slope either way along a chart variable.
+    #[inline]
+    fn steepest(&self, along: usize) -> f64 {
+        let (low, high) = self.0[along];
+        high.max(-low)
+    }
+}
+
 /// Whether the Jacobian of `f` and `g` stays away from singular on the
 /// box, its determinant bounded away from zero by interval arithmetic on
 /// the derivatives' coefficients: then the map is one to one there, and
 /// the box holds at most one common zero.
-fn separated<const N: usize>(f: &[[f64; N]; N], g: &[[f64; N]; N]) -> bool {
+fn separated((Slopes(f), Slopes(g)): &(Slopes, Slopes)) -> bool {
     let product = |(a0, a1): (f64, f64), (b0, b1): (f64, f64)| {
         let corners = [a0 * b0, a0 * b1, a1 * b0, a1 * b1];
         (
@@ -408,10 +480,8 @@ fn separated<const N: usize>(f: &[[f64; N]; N], g: &[[f64; N]; N]) -> bool {
             corners.iter().copied().fold(f64::NEG_INFINITY, f64::max),
         )
     };
-    let (f_s, f_t) = (derivative_bounds(f, 0), derivative_bounds(f, 1));
-    let (g_s, g_t) = (derivative_bounds(g, 0), derivative_bounds(g, 1));
-    let (p0, p1) = product(f_s, g_t);
-    let (q0, q1) = product(f_t, g_s);
+    let (p0, p1) = product(f[0], g[1]);
+    let (q0, q1) = product(f[1], g[0]);
     let (low, high) = (p0 - q1, p1 - q0);
     low > 0.0 || high < 0.0
 }
@@ -419,24 +489,29 @@ fn separated<const N: usize>(f: &[[f64; N]; N], g: &[[f64; N]; N]) -> bool {
 /// The four quarters of a patch, `[low u low v, low u high v, high u low
 /// v, high u high v]`.
 fn quarter<const N: usize>(patch: &[[f64; N]; N]) -> [[[f64; N]; N]; 4] {
+    let [low, high] = split(patch, 0);
+    let ([a, b], [c, d]) = (split(&low, 1), split(&high, 1));
+    [a, b, c, d]
+}
+
+/// The two halves of a patch along its first (`0`) or second (`1`) chart
+/// variable, the lower first.
+#[inline]
+fn split<const N: usize>(patch: &[[f64; N]; N], along: usize) -> [[[f64; N]; N]; 2] {
     let (mut low, mut high) = ([[0.0; N]; N], [[0.0; N]; N]);
-    for b in 0..N {
-        let column: [f64; N] = std::array::from_fn(|a| patch[a][b]);
-        let (left, right) = halve(&column);
-        for a in 0..N {
-            low[a][b] = left[a];
-            high[a][b] = right[a];
+    for k in 0..N {
+        if along == 0 {
+            let column: [f64; N] = std::array::from_fn(|a| patch[a][k]);
+            let (left, right) = halve(&column);
+            for a in 0..N {
+                low[a][k] = left[a];
+                high[a][k] = right[a];
+            }
+        } else {
+            (low[k], high[k]) = halve(&patch[k]);
         }
     }
-    let split = |half: &[[f64; N]; N]| {
-        let (mut first, mut second) = ([[0.0; N]; N], [[0.0; N]; N]);
-        for a in 0..N {
-            (first[a], second[a]) = halve(&half[a]);
-        }
-        (first, second)
-    };
-    let ((a, b), (c, d)) = (split(&low), split(&high));
-    [a, b, c, d]
+    [low, high]
 }
 
 /// De Casteljau at one half: the Bernstein coefficients of the two

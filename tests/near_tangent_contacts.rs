@@ -13,11 +13,11 @@ use std::f64::consts::{FRAC_PI_6, TAU};
 
 use geomcore::prelude::*;
 use geomcore::{
-    Axis, Cone, ConeCylinderIntersection, Cylinder, CylinderCylinderIntersection, OcticCurve,
-    Plane, PlaneSphereIntersection, Point, QuarticCurve, Sphere, SphereConeIntersection,
-    SphereCylinderIntersection, Surface, Tolerance, Torus, TorusConeIntersection,
-    TorusCylinderIntersection, TorusPlaneIntersection, TorusSphereIntersection,
-    TorusTorusIntersection, Transform, Vector,
+    Axis, Cone, ConeCylinderIntersection, Curve, Cylinder, CylinderCylinderIntersection,
+    OcticCurve, Plane, PlaneSphereIntersection, Point, QuarticCurve, Sphere,
+    SphereConeIntersection, SphereCylinderIntersection, Surface, SurfaceSurfaceIntersection,
+    Tolerance, Torus, TorusConeIntersection, TorusCylinderIntersection, TorusPlaneIntersection,
+    TorusSphereIntersection, TorusTorusIntersection, Transform, Vector,
 };
 
 const TOL: Tolerance = Tolerance::DEFAULT;
@@ -1514,4 +1514,138 @@ fn test_a_cylinder_touching_a_torus_placed_far_away_touches_it_turned() {
         |torus, cylinder| torus_cylinder(torus, cylinder, TOL),
         "torus and far cylinder",
     );
+}
+
+/// The heights the curves of `result` reach, lowest and highest, sampled.
+fn heights(result: &SurfaceSurfaceIntersection) -> (f64, f64) {
+    let mut reached = (f64::INFINITY, f64::NEG_INFINITY);
+    for piece in result.curves() {
+        let (start, end) = piece.curve.bounds();
+        for k in 0..=256 {
+            let z = piece
+                .curve
+                .point_at(start + (end - start) * f64::from(k) / 256.0)
+                .z;
+            reached = (reached.0.min(z), reached.1.max(z));
+        }
+    }
+    reached
+}
+
+#[test]
+fn test_axes_a_hair_apart_near_tangency_give_the_loop_not_the_ring() {
+    // Coaxial, each pair touches along a circle. Its axes `miss` apart, the
+    // surfaces meet on one side only, in a loop whose height grows as the
+    // square root of the miss.
+    let tol = Tolerance::DEFAULT;
+    let at = |x: f64, z: f64| Point::new(x, 0.0, z);
+    let cylinder = |radius: f64| Cylinder::new(Point::ORIGIN, Vector::Z, radius).unwrap();
+    let torus = |x: f64, major: f64| Torus::new(at(x, 0.0), Vector::Z, major, 1.0).unwrap();
+    let cone = Cone::from_apex(Point::ORIGIN, Vector::Z, std::f64::consts::FRAC_PI_4).unwrap();
+    for miss in [1e-12, 1e-11, 1e-10, 1e-9, 1e-8, 3e-8, 9e-8, 1.1e-7] {
+        let sphere = |z: f64, radius: f64| Sphere::new(at(miss, z), radius).unwrap();
+        let pairs = [
+            (
+                "sphere, cylinder",
+                sphere(0.0, 1.0).intersect(&cylinder(1.0), tol),
+                8.0,
+            ),
+            (
+                "cone, sphere",
+                cone.intersect(&sphere(2f64.sqrt(), 1.0), tol),
+                8f64.sqrt(),
+            ),
+            (
+                "torus, cylinder",
+                torus(miss, 2.0).intersect(&cylinder(3.0), tol),
+                8.0,
+            ),
+            (
+                "torus, sphere",
+                torus(0.0, 2.0).intersect(&sphere(0.0, 3.0), tol),
+                12.0,
+            ),
+            (
+                "torus, torus",
+                torus(0.0, 2.0).intersect(&torus(miss, 4.0), tol),
+                4.0,
+            ),
+        ];
+        for (name, result, square) in pairs {
+            let (low, high) = heights(&result);
+            let expected = (square * miss).sqrt();
+            assert!(
+                (high - low - expected).abs() <= 0.02 * expected,
+                "{name}, miss {miss:e}: {} high, not {expected}: {result:?}",
+                high - low
+            );
+            assert!(result.is_complete(), "{name}, miss {miss:e}: {result:?}");
+        }
+    }
+}
+
+#[test]
+fn test_axes_a_hair_apart_away_from_tangency_keep_the_rings() {
+    // The miss moves the rings by less than confusion: the closed form's
+    // circles stand for the curve.
+    let tol = Tolerance::DEFAULT;
+    let sphere = Sphere::new(Point::new(3e-8, 0.0, 0.0), 1.0).unwrap();
+    let cylinder = Cylinder::new(Point::ORIGIN, Vector::Z, 0.5).unwrap();
+    let result = sphere.intersect(&cylinder, tol);
+    assert_eq!(result.curves().len(), 2, "{result:?}");
+    for piece in result.curves() {
+        assert!(matches!(piece.curve, Curve::Circle(_)), "{result:?}");
+    }
+}
+
+#[test]
+fn test_axes_apart_by_about_the_rounding_never_lose_the_ring() {
+    // From a miss within the rounding, read as none, to one above it, each
+    // pair keeps one curve all the way round: the ring, then the loop. A
+    // solver that took a miss for no offset where the axes were not read as
+    // one gave a single contact point.
+    let tol = Tolerance::DEFAULT;
+    for size in [0.1, 1.0, 10.0] {
+        for far in [0.0, 100.0] {
+            let place = Point::new(far * size, -0.7 * far * size, 0.0);
+            let cylinder = |radius: f64| Cylinder::new(place, Vector::Z, radius * size).unwrap();
+            let cone = Cone::from_apex(place, Vector::Z, std::f64::consts::FRAC_PI_4).unwrap();
+            let torus = |center: Point, major: f64| {
+                Torus::new(center, Vector::Z, major * size, size).unwrap()
+            };
+            for step in 0..60 {
+                let miss = size * 10f64.powf(-15.5 + 0.05 * f64::from(step));
+                let beside = place + Vector::X * miss;
+                let sphere = |height: f64, radius: f64| {
+                    Sphere::new(beside + Vector::Z * (height * size), radius * size).unwrap()
+                };
+                for (name, result) in [
+                    (
+                        "sphere, cylinder",
+                        sphere(0.0, 1.0).intersect(&cylinder(1.0), tol),
+                    ),
+                    (
+                        "cone, sphere",
+                        cone.intersect(&sphere(2f64.sqrt(), 1.0), tol),
+                    ),
+                    (
+                        "torus, cylinder",
+                        torus(beside, 2.0).intersect(&cylinder(3.0), tol),
+                    ),
+                    (
+                        "torus, sphere",
+                        torus(place, 2.0).intersect(&sphere(0.0, 3.0), tol),
+                    ),
+                    (
+                        "torus, torus",
+                        torus(place, 2.0).intersect(&torus(beside, 4.0), tol),
+                    ),
+                ] {
+                    let context = format!("{name}, size {size}, at {far}, miss {miss:e}");
+                    assert_eq!(result.curves().len(), 1, "{context}: {result:?}");
+                    assert!(result.contact_points().is_empty(), "{context}: {result:?}");
+                }
+            }
+        }
+    }
 }

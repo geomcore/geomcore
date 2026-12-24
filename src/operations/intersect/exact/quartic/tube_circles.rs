@@ -377,6 +377,7 @@ impl CutsTubes for OtherSphere {
         )
     }
 
+    #[inline(always)]
     fn coefficients(&self, tubes: &Tubes) -> Coefficients {
         let w = tubes.origin - self.center;
         let (theta, q) = tubes.angle_of(w);

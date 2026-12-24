@@ -117,3 +117,31 @@ fn test_a_curve_of_common_zeros_gives_up() {
     f.c[1][0] = 1.0;
     assert!(common_zeros(&f, &f, None).is_none());
 }
+
+#[test]
+fn test_zeros_on_a_circle_where_a_polynomial_nearly_vanishes_are_found() {
+    // f = m cos u + 3 (1 − cos v), g = sin v: at u = ±π/2 on the circle
+    // v = 0, all along which f is within m of zero.
+    for m in [1e-3, 1e-7, 1e-10, 1e-13] {
+        let mut f = TrigonometricPolynomial { c: [[0.0; 5]; 5] };
+        f.c[0][0] = 3.0;
+        f.c[1][0] = m;
+        f.c[0][1] = -3.0;
+        let mut g = TrigonometricPolynomial { c: [[0.0; 5]; 5] };
+        g.c[0][2] = 1.0;
+        let zeros = common_zeros(&f, &g, None).unwrap();
+        assert!(zeros.clusters.is_empty(), "{m:e}: {zeros:?}");
+        assert_eq!(zeros.simple.len(), 2, "{m:e}: {zeros:?}");
+        // Read as well as the rounding of f, over how it varies, allows.
+        let within = 1e-12 + f.rounding() / m;
+        for u in [0.5 * PI, 1.5 * PI] {
+            assert!(
+                zeros
+                    .simple
+                    .iter()
+                    .any(|&z| angular_distance(z, [u, 0.0]) <= within),
+                "{m:e}: {u} in {zeros:?}"
+            );
+        }
+    }
+}
