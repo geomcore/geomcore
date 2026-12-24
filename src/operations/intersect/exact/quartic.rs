@@ -47,6 +47,7 @@ use crate::geometry::curves::fitting::{
 };
 use crate::geometry::curves::{Curve, Curve2D, ParametricCurve};
 use crate::math::parameter_range::wrap_angle;
+use crate::operations::intersect::exact::surface_surface::closest_points_of_axes;
 use crate::operations::intersect::{IntersectionCurve, SurfaceSurfaceIntersection};
 use crate::{
     Cone, Cylinder, InlineList, Line, Plane, Point, Point2D, Sphere, Surface, Tolerance, Torus,
@@ -2141,15 +2142,9 @@ fn touching_point(
 ) -> Point {
     let (a1, a2) = (first.frame().z_direction(), second.frame().z_direction());
     let (p1, p2) = (first.frame().origin(), second.frame().origin());
-    // The closest points p1 + s a1 and p2 + t a2 of the two axes.
-    let w = p1 - p2;
-    let c = a1.dot(a2);
-    let (e1, e2) = (a1.dot(w), a2.dot(w));
-    let denominator = 1.0 - c * c;
-    let s = (c * e2 - e1) / denominator;
-    let t = (e2 - c * e1) / denominator;
-    let on_first = p1 + a1 * s + toward_first * r1;
-    let on_second = p2 + a2 * t + toward_second * r2;
+    let (q1, q2) = closest_points_of_axes((p1, a1.vector()), (p2, a2.vector()));
+    let on_first = q1 + toward_first * r1;
+    let on_second = q2 + toward_second * r2;
     on_first + (on_second - on_first) * 0.5
 }
 

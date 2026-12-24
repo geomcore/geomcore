@@ -352,7 +352,17 @@ fn point_parameters<G: TierPoint>(
     }
     // Exactly 1, whatever the rounding of the division: the curve's end.
     *params.last_mut().expect("at least two points") = 1.0;
-    Ok(params)
+    increasing(params)
+}
+
+/// `params` if they increase, else `ConfusedPoints`: a chord apart from
+/// zero may still vanish in the length it is added to.
+fn increasing(params: Vec<f64>) -> Result<Vec<f64>, BSplineConstructionError> {
+    if params.windows(2).all(|w| w[0] < w[1]) {
+        Ok(params)
+    } else {
+        Err(BSplineConstructionError::ConfusedPoints)
+    }
 }
 
 /// The basis functions non-zero at increasing parameters, one row at a
@@ -517,10 +527,7 @@ pub(crate) fn shared_parameters<G: TierPoint>(
         *t *= inverse;
     }
     params[count - 1] = 1.0;
-    if params.windows(2).any(|w| w[1] <= w[0]) {
-        return Err(BSplineConstructionError::ConfusedPoints);
-    }
-    Ok(params)
+    increasing(params)
 }
 
 /// The basis functions of `degree` on flat knots non-zero at each of

@@ -59,6 +59,22 @@ the Python distribution are versioned in lockstep.
   whole turn is closed; its continuity is that of the part it keeps;
   projecting a point that is not a number onto a B-spline surface gives an
   undefined projection; a point on the seam has the parameter 0, not 2π.
+- A curve that crosses a surface twice close together could lose a
+  crossing, and the answer said it was complete: a piece of a long curve
+  was settled by a hit near it even where the curve leaves the surface
+  between the two (#583).
+- `BSplineCurve::interpolate` refuses points whose parameters come out
+  equal, as the surface fit does, where it gave a singular system (#584).
+- The line of two planes keeps its accuracy far from the origin: two planes
+  1.2e-5 rad apart, 2e7 from it, gave a line 2e-4 off both (#585).
+- Two equal cylinders whose axes meet at a small angle are recognised, and
+  give their two ellipses instead of marched curves. The conics around a
+  common sphere, the touching point of two cylinders and the crossing of
+  two lines are more precise at such an angle too (#586).
+- A parallel circle tilted within the tolerance has its line on a surface
+  of revolution, as on a cylinder, a cone or a torus (#587).
+- A meridian arc beside a pole of a large sphere was refused as off the
+  sphere (#588).
 
 ## [0.56.0] - 2026-12-24
 

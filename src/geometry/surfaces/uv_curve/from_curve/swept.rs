@@ -86,7 +86,11 @@ fn curve_on_revolution(
     let samples = sample_parameters(curve);
     let along = surface.axis().direction();
     let parallel = match curve {
-        Curve::Circle(circle) if circle.normal().is_parallel(along, tol.angular) => {
+        Curve::Circle(circle)
+            if circle
+                .normal()
+                .is_parallel(along, tol.angular_for_extent(circle.radius())) =>
+        {
             parallel_circle(surface, circle, &samples, tol)
         }
         _ => None,

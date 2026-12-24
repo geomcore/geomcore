@@ -807,7 +807,7 @@ fn sphere_parameters(frame: crate::Frame, dir: Vector) -> Point2D {
     let y = dir.dot(frame.y_direction());
     let z = dir.dot(frame.z_direction());
     let u = angle_or_zero(y, x);
-    let v = z.clamp(-1.0, 1.0).asin();
+    let v = angle_from_height(z, x.hypot(y), 1.0);
     Point2D::new(u, v)
 }
 

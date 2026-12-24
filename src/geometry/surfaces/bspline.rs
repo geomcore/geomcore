@@ -455,6 +455,20 @@ impl BSplineSurface {
             Direction::U => self.u_knots.bounds(),
             Direction::V => self.v_knots.bounds(),
         };
+        // An open surface shows it at one point, without its boundaries.
+        let (one, other) = match direction {
+            Direction::U => {
+                let v = self.v_knots.bounds().0;
+                (self.point_at(first, v), self.point_at(last, v))
+            }
+            Direction::V => {
+                let u = self.u_knots.bounds().0;
+                (self.point_at(u, first), self.point_at(u, last))
+            }
+        };
+        if one.distance(other) > 2.0 * tol.confusion {
+            return false;
+        }
         let start = self.iso(direction, first);
         let end = self.iso(direction, last);
         let poles_meet = start
