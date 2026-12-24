@@ -25,6 +25,10 @@ the Python distribution are versioned in lockstep.
 - A plane, cylinder or cone against an extrusion or a surface of revolution
   could miss a curve running along the rulings. It is now looked for along
   the swept surface's own rulings or circles, and across them (#613).
+- `curve_3d_to_uv_within` could split a curve for seconds and then refuse
+  it, although the asked deviation was reached: a curve lying between half
+  of it and the whole from the surface. Intersections of trimmed surfaces
+  that map such a curve took seconds and now take milliseconds (#615).
 
 ## [0.57.1] - 2026-12-24
 
