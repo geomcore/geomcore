@@ -24,6 +24,7 @@ use crate::{
     BoundingBox, Direction, HasBoundingBox, Point, Point2D, PointExtrema, SurfaceProjection,
     Tolerance, Transform, TransformError, Transformable, Vector, Vector2D,
 };
+use std::cell::OnceCell;
 use std::fmt;
 
 /// Error returned when a [`TrimmedSurface`] cannot be constructed from the
@@ -755,6 +756,19 @@ macro_rules! transformable_trimmed_surfaces {
 
 surface_variants!(Surface, transformable_trimmed_surfaces! {});
 
+/// How far the parameter `t` lies past the ends of `range`, a periodic one
+/// to the nearer end: zero inside.
+fn past_range(t: f64, (first, last): (f64, f64), period: Option<f64>) -> f64 {
+    let past = match period {
+        Some(period) => {
+            let from_first = (t - first).rem_euclid(period);
+            (from_first - (last - first)).min(period - from_first)
+        }
+        None => (first - t).max(t - last),
+    };
+    past.max(0.0)
+}
+
 /// A basis surface and the parameter ranges restricting it, the basis read
 /// as a trait object so the clipping of an intersection to the ranges is
 /// compiled once.
@@ -780,24 +794,59 @@ impl Restriction<'_> {
         ]
     }
 
+    /// The sides of the ranges' rectangle that bound the surface, each with
+    /// whether it starts at the rectangle's lower corner or ends at its
+    /// upper one: those at the ends of a whole period are its seam.
+    pub(crate) fn borders(&self) -> impl Iterator<Item = (Side, bool)> {
+        let whole =
+            |range: (f64, f64), period: Option<f64>| period.is_some_and(|p| range.1 - range.0 >= p);
+        let seams = [
+            whole(self.v_range, self.basis.v_period()),
+            whole(self.u_range, self.basis.u_period()),
+        ];
+        self.sides()
+            .into_iter()
+            .enumerate()
+            .filter(move |(index, _)| !seams[index / 2])
+            .map(|(index, side)| (side, index % 2 == 0))
+    }
+
     /// The representative of `(u, v)`, a point of the basis, in the
     /// ranges: each parameter as [`in_range`] keeps it, a periodic one
     /// shifted by whole periods and one within `tol.confusion` in space
     /// past an end snapped to it. `None` when the point lies outside.
-    pub(crate) fn representative(&self, (u, v): (f64, f64), tol: Tolerance) -> Option<(f64, f64)> {
-        let speed = |along_u: bool| {
-            move |_end: f64| {
-                let (_, [du, dv]) = self.basis.first_derivatives(u, v);
-                if along_u {
-                    du.magnitude()
-                } else {
-                    dv.magnitude()
-                }
-            }
+    pub(crate) fn representative(&self, uv: (f64, f64), tol: Tolerance) -> Option<(f64, f64)> {
+        self.representative_or_distance(uv, tol).ok()
+    }
+
+    /// The [`representative`](Self::representative) of `(u, v)` in the
+    /// ranges, or, for a point outside, how far past them it lies: in space
+    /// along the parameter it is farther past, a periodic one measured to
+    /// the nearer end.
+    pub(crate) fn representative_or_distance(
+        &self,
+        (u, v): (f64, f64),
+        tol: Tolerance,
+    ) -> Result<(f64, f64), f64> {
+        let speeds = OnceCell::new();
+        let speed = |axis: usize| {
+            speeds.get_or_init(|| {
+                let (_, derivatives) = self.basis.first_derivatives(u, v);
+                derivatives.map(|derivative| derivative.magnitude())
+            })[axis]
         };
-        let u = in_range(u, self.u_range, self.basis.u_period(), speed(true), tol)?;
-        let v = in_range(v, self.v_range, self.basis.v_period(), speed(false), tol)?;
-        Some((u, v))
+        let (u_period, v_period) = (self.basis.u_period(), self.basis.v_period());
+        let inside = in_range(u, self.u_range, u_period, |_end| speed(0), tol).and_then(|u| {
+            Some((
+                u,
+                in_range(v, self.v_range, v_period, |_end| speed(1), tol)?,
+            ))
+        });
+        inside.ok_or_else(|| {
+            let past_u = past_range(u, self.u_range, u_period) * speed(0);
+            let past_v = past_range(v, self.v_range, v_period) * speed(1);
+            past_u.max(past_v)
+        })
     }
 
     /// Whether the basis point at `(u, v)` lies in the ranges, within

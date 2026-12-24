@@ -516,6 +516,7 @@ where
             (y, &end_shifts),
             span,
             hermite,
+            [Vector::ZERO; 2],
             tol,
         );
         let error = error.max(in_parameters);
@@ -588,7 +589,10 @@ where
 /// the coarser resolution of the two surfaces' parameters (see
 /// [`SurfacePair::parameter_shifts`]): the curve in space runs through the
 /// first surface's points, so a curve in the second's parameters keeps to
-/// it no closer than the first's rounding either. The segment in
+/// it no closer than the first's rounding either. `gaps` is how far each
+/// surface stands from the curve all along the step, within confusion: a
+/// shorter step does not close it, so it is no part of the error (#600).
+/// The segment in
 /// parameters runs through the parameters `x` and `y` of the step's ends,
 /// with the parameters' derivatives there, `at_start` and `at_end`, over
 /// a knot span of `span`, as the fit builds it (see `Fitted::new`).
@@ -602,6 +606,7 @@ pub(super) fn parameter_segments_error<A, B>(
     (y, at_end): ([f64; 4], &ParameterShifts),
     span: f64,
     hermite: Point,
+    gaps: [Vector; 2],
     tol: Tolerance,
 ) -> f64
 where
@@ -619,7 +624,7 @@ where
             let index = 2 * side + k;
             0.5 * (x[index] + y[index]) + 0.125 * span * (start[k] - end[k])
         });
-        Some(surface.point_at(u, v).distance(hermite) / allowance)
+        Some(surface.point_at(u, v).distance(hermite + gaps[side]) / allowance)
     };
     error_on(pair.first, 0)
         .into_iter()

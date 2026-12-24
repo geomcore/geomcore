@@ -194,3 +194,98 @@ fn faces_that_share_an_edge_meet_along_it_once() {
             .all(|&(count, lost, repeated)| count >= 100 && lost == 0 && repeated == 0)
     );
 }
+
+#[test]
+fn a_curve_ending_on_the_edge_of_a_face_meets_it_there() {
+    let mut random = Random(7);
+    let mut counts: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    for _ in 0..1500 {
+        let frame = random.frame();
+        let radius = 0.5 + 10.0 * random.unit();
+        let u = (3.0 * random.unit(), 3.5 + 2.0 * random.unit());
+        let faces: [(&str, Surface, (f64, f64)); 5] = [
+            ("plane", Plane::from_frame(frame).into(), (0.0, 1.0)),
+            (
+                "cylinder",
+                Cylinder::from_frame(frame, radius).unwrap().into(),
+                (0.0, 1.0),
+            ),
+            (
+                "cone",
+                Cone::from_frame(frame, 0.4, radius).unwrap().into(),
+                (0.0, 1.0),
+            ),
+            (
+                "sphere",
+                Sphere::from_frame(frame, radius).unwrap().into(),
+                (0.0, 1.0),
+            ),
+            (
+                "torus",
+                Torus::from_frame(frame, radius + 1.0, 1.0).unwrap().into(),
+                (1.0, 2.0),
+            ),
+        ];
+        for (name, surface, v) in faces {
+            let face = surface.trimmed(u, v).unwrap();
+            let on_edge = face.point_at(u.0 + random.unit() * (u.1 - u.0), v.1);
+            let start = Point::new(
+                rounded(on_edge.x, 7),
+                rounded(on_edge.y, 7),
+                rounded(on_edge.z, 7),
+            );
+            if start.distance(on_edge) > 0.95e-7 {
+                continue;
+            }
+            let along = random.vector().normalized().unwrap();
+            let edge = TrimmedCurve::segment(start, start + along * 2.0).unwrap();
+            let found = edge.intersect(&face, TOL);
+            // A hit the edge stays within confusion of the face up to.
+            let met = |t: f64| {
+                (0..=16).all(|k| {
+                    let point = edge.point_at(t * f64::from(k) / 16.0);
+                    face.project_point(point, TOL).point.distance(point) <= 1.5e-7
+                })
+            };
+            let entry = counts.entry(name).or_default();
+            entry.0 += 1;
+            entry.1 += usize::from(
+                !found.hits().iter().any(|hit| met(hit.curve_parameter))
+                    && found.overlaps().is_empty(),
+            );
+        }
+    }
+    for (name, (count, lost)) in &counts {
+        println!("edge ending on a {name} face: lost {lost} of {count}");
+    }
+    assert!(
+        counts
+            .values()
+            .all(|&(count, lost)| count > 1000 && lost == 0)
+    );
+}
+
+#[test]
+fn spline_faces_sharing_an_edge_within_confusion_give_a_light_curve() {
+    // The rim of a cylinder and its cap 6e-8 above: the gap, all along the
+    // edge, was read as an error of the fit, and the edge halved to pieces
+    // of a micron (#600).
+    let frame = Frame::new(Point::ORIGIN, Vector::Z, Vector::X).unwrap();
+    let wall = Cylinder::from_frame(frame, 2.0)
+        .unwrap()
+        .to_bspline_patch((0.5, 4.0), (0.0, 3.0))
+        .unwrap();
+    let above = Frame::new(Point::new(0.0, 0.0, 3.0 + 6e-8), Vector::Z, Vector::X).unwrap();
+    let cap = Plane::from_frame(above)
+        .to_bspline_patch((-3.0, 3.0), (-3.0, 3.0))
+        .unwrap();
+    let found = wall.intersect(&cap, TOL);
+    assert_eq!(found.curves().len(), 1);
+    let edge = &found.curves()[0];
+    assert!(edge.deviation <= 1e-7);
+    let poles = edge
+        .curve
+        .as_bspline()
+        .map_or(0, |curve| curve.poles().len());
+    assert!(poles < 2000, "{poles} poles");
+}

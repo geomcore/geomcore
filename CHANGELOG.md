@@ -115,6 +115,12 @@ the Python distribution are versioned in lockstep.
   hemisphere or fillet torus that continues it every time, of a fillet
   and its plane half the time, and of two plane faces at 5 degrees three
   times in four. The shared edge is now given, marked tangent (#598).
+- A segment or an arc ending on the edge of a trimmed surface meets it
+  there. With the vertex rounded to 7 decimals, 3 to 7% were lost, and the
+  answer said it was complete (#599).
+- Two B-spline faces sharing an edge within the tolerance, but not
+  exactly, took 20 to 45 seconds and gave a curve of millions of poles.
+  They now take milliseconds (#600).
 
 ## [0.56.0] - 2026-12-24
 
