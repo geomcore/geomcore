@@ -447,6 +447,9 @@ impl BSplineSurface {
     /// coincide. Both share the knot vector across `direction`, so they
     /// are the same curve exactly when their poles match and their weights
     /// are proportional; that holds for clamped and unclamped knots alike.
+    /// Weights off by a share `e` of themselves move the curve by at most
+    /// `2 e` times the reach of its poles, a length to hold to
+    /// `tol.confusion`.
     fn boundaries_meet(&self, direction: Direction, tol: Tolerance) -> bool {
         let (first, last) = match direction {
             Direction::U => self.u_knots.bounds(),
@@ -459,18 +462,21 @@ impl BSplineSurface {
             .iter()
             .zip(end.poles())
             .all(|(a, b)| a.distance(*b) <= tol.confusion);
-        poles_meet
-            && match (start.weights(), end.weights()) {
-                (None, None) => true,
-                (Some(a), Some(b)) => {
-                    let scale = a[0] / b[0];
-                    a.iter()
-                        .zip(b)
-                        .all(|(&wa, &wb)| (wa - wb * scale).abs() <= tol.confusion * wa)
-                }
-                // One boundary has uniform weights, the other does not.
-                _ => false,
-            }
+        if !poles_meet || (start.weights().is_none() && end.weights().is_none()) {
+            return poles_meet;
+        }
+        let poles = start.poles();
+        let reach = poles
+            .iter()
+            .map(|pole| pole.distance(poles[0]))
+            .fold(0.0, f64::max);
+        // A boundary whose weights are all equal comes without them.
+        let weight = |curve: &BSplineCurve, i: usize| curve.weights().map_or(1.0, |w| w[i]);
+        let scale = weight(&start, 0) / weight(&end, 0);
+        (0..poles.len()).all(|i| {
+            let (a, b) = (weight(&start, i), weight(&end, i) * scale);
+            2.0 * reach * (a - b).abs() <= tol.confusion * a
+        })
     }
 
     /// Returns whether the surface is rational (has per-pole weights).
@@ -1767,6 +1773,9 @@ impl BSplineSurface {
     /// ```
     pub fn extrema(&self, point: Point, tol: Tolerance) -> Vec<SurfaceProjection> {
         use crate::operations::projection::snap_distance;
+        if !point.is_finite() {
+            return Vec::new();
+        }
         let global = self.project_point(point, tol);
         let patches = self.patch_tree();
         let mut search = PatchSearch::new(self, point, patches.resolution(point), true);
@@ -2069,6 +2078,9 @@ impl ParametricSurface for BSplineSurface {
 
     fn project_point(&self, point: Point, tol: Tolerance) -> SurfaceProjection {
         use crate::operations::projection::snap_distance;
+        if !point.is_finite() {
+            return SurfaceProjection::UNDEFINED;
+        }
         let patches = self.patch_tree();
         let mut search = PatchSearch::new(self, point, patches.resolution(point), false);
         // Every patch that may hold the closest point, by their pole boxes

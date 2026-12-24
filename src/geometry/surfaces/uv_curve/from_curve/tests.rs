@@ -1085,3 +1085,18 @@ fn test_a_circle_on_a_rational_surface_is_not_affine_in_its_parameter() {
         Err(Curve3DToUvError::NotAnalytic)
     );
 }
+
+#[test]
+fn test_angles_are_read_at_any_scale() {
+    // Radii below 1e-9 read as angle zero, whatever the tolerance.
+    let tol = Tolerance {
+        confusion: 1e-17,
+        ..Tolerance::DEFAULT
+    };
+    let cylinder = Cylinder::new(Point::ORIGIN, Vector::Z, 1e-10).unwrap();
+    let ruling = cylinder.u_iso(1.0).unwrap();
+    let Ok(Curve2D::Line(uv)) = cylinder.curve_3d_to_uv(&crate::Curve::from(ruling), tol) else {
+        panic!("a ruling is an iso line");
+    };
+    assert!((uv.origin().x - 1.0).abs() < 1e-9, "{uv:?}");
+}

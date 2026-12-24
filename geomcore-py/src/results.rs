@@ -1379,6 +1379,9 @@ pub(crate) struct PySurfaceProjection {
     pub(crate) result: SurfaceProjection,
     pub(crate) target: Py<PyAny>,
     pub(crate) query_point: Point,
+    /// The tolerance the point was projected with, which `signed_distance`
+    /// reads the side with.
+    tol: geomcore::Tolerance,
 }
 
 impl PySurfaceProjection {
@@ -1386,11 +1389,13 @@ impl PySurfaceProjection {
         result: SurfaceProjection,
         target: &Bound<'_, impl pyo3::PyClass>,
         query_point: Point,
+        tol: geomcore::Tolerance,
     ) -> Self {
         PySurfaceProjection {
             result,
             target: target.clone().into_any().unbind(),
             query_point,
+            tol,
         }
     }
 }
@@ -1399,7 +1404,7 @@ impl PySurfaceProjection {
 impl PySurfaceProjection {
     fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, pyo3::types::PyTuple>> {
         let (this, py) = (slf.get(), slf.py());
-        let value = (this.result, this.query_point);
+        let value = (this.result, (this.query_point, this.tol));
         crate::result_states::pickled(slf.as_any(), vec![this.target.clone_ref(py)], &value)
     }
 
@@ -1411,11 +1416,13 @@ impl PySurfaceProjection {
         target: Py<PyAny>,
         state: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        let (result, query_point) = crate::result_states::unpickled(py, version, state.extract()?)?;
+        let (result, (query_point, tol)) =
+            crate::result_states::unpickled(py, version, state.extract()?)?;
         Ok(Self {
             result,
             target,
             query_point,
+            tol,
         })
     }
 
@@ -1449,11 +1456,12 @@ impl PySurfaceProjection {
     /// orientation, so `reversed_u()` or `reversed_v()` flips it. `None`
     /// where no side is defined: the normal at `point` is undefined, as at
     /// a cone's apex, or `query_point` lies beside the surface, in its
-    /// tangent plane past a boundary.
+    /// tangent plane past a boundary, within the tolerance the point was
+    /// projected with.
     #[getter]
     fn signed_distance(&self, py: Python<'_>) -> PyResult<Option<f64>> {
         let target = self.target.bind(py);
-        let (point, tol) = (self.query_point, geomcore::Tolerance::DEFAULT);
+        let (point, tol) = (self.query_point, self.tol);
         if let Ok(trimmed) = target.cast::<crate::surfaces::PyTrimmedSurface>() {
             return Ok(self.result.signed_distance(&trimmed.borrow().0, point, tol));
         }
@@ -1477,6 +1485,7 @@ impl PySurfaceProjection {
     fn __eq__(&self, py: Python<'_>, other: PyRef<'_, Self>) -> PyResult<bool> {
         Ok(self.result == other.result
             && self.query_point == other.query_point
+            && self.tol == other.tol
             && same_operand(py, &self.target, &other.target)?)
     }
 

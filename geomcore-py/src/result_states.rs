@@ -17,7 +17,7 @@ use geomcore::{
     GenericCurveCurveExtremum, GenericCurveCurveHit, GenericCurveCurveIntersection,
     IncompleteReason, IntersectionCurve, IntersectionMethod, Point, Point2D, SurfaceCurvatures,
     SurfaceProjection, SurfaceSurfaceExtrema, SurfaceSurfaceExtremum, SurfaceSurfaceIntersection,
-    SurfaceSurfaceRegion, TierPoint, Vector,
+    SurfaceSurfaceRegion, TierPoint, Tolerance, Vector,
 };
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -100,6 +100,22 @@ impl Plain for Vector {
 
     fn from_state(_py: Python<'_>, [x, y, z]: [f64; 3]) -> PyResult<Self> {
         Ok(Vector::new(x, y, z))
+    }
+}
+
+impl Plain for Tolerance {
+    type State = [f64; 3];
+
+    fn state(&self, _py: Python<'_>) -> PyResult<[f64; 3]> {
+        Ok([self.confusion, self.angular, self.parametric])
+    }
+
+    fn from_state(_py: Python<'_>, [confusion, angular, parametric]: [f64; 3]) -> PyResult<Self> {
+        Ok(Tolerance {
+            confusion,
+            angular,
+            parametric,
+        })
     }
 }
 

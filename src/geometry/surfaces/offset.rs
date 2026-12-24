@@ -11,6 +11,7 @@ use crate::geometry::surfaces::parametric_surface::{
     limit_normal, partials_span_a_plane, reference_widths,
 };
 use crate::geometry::surfaces::{ParametricSurface, ReversibleSurface, Surface, SurfaceIsoError};
+use crate::math::parameter_range::wrap_into_period;
 use crate::operations::projection::snap_distance;
 use crate::{
     Point, SurfaceProjection, Tolerance, Transform, TransformError, Transformable, Vector,
@@ -495,6 +496,12 @@ impl ParametricSurface for OffsetSurface {
         if self.folds_at(u, v, tol) {
             return SurfaceProjection::UNDEFINED;
         }
+        // The refinement steps across the seam of a periodic direction.
+        let in_domain = |t: f64, (first, last): (f64, f64), period: Option<f64>| {
+            period.map_or(t, |_| wrap_into_period(t, first, last - first))
+        };
+        let u = in_domain(u, self.basis.u_bounds(), self.basis.u_period());
+        let v = in_domain(v, self.basis.v_bounds(), self.basis.v_period());
         SurfaceProjection {
             u,
             v,

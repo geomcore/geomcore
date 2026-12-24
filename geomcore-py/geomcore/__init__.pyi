@@ -1805,7 +1805,8 @@ class SurfaceProjection:
         orientation, so `reversed_u()` or `reversed_v()` flips it. `None`
         where no side is defined: the normal at `point` is undefined, as at
         a cone's apex, or `query_point` lies beside the surface, in its
-        tangent plane past a boundary.
+        tangent plane past a boundary, within the tolerance the point was
+        projected with.
         """
     @property
     def target(self) -> Surface:

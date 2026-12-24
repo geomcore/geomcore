@@ -115,10 +115,14 @@ impl ParameterRange {
 /// `start + period`: for `u` a hair below `start` the remainder is
 /// `period − ε`, and adding it to `start` rounds up to the end (`−1e-17`
 /// wraps to exactly `2π`). That end folds back to `start`, the same point
-/// of a closed curve, so a parameter on the seam always has one value. Any
-/// other `u` gives the bits the bare expression gives; NaN stays NaN.
+/// of a closed curve, so a parameter on the seam always has one value. A
+/// `u` already in the period is returned unchanged, without the division;
+/// NaN stays NaN.
 #[inline]
 pub(crate) fn wrap_into_period(u: f64, start: f64, period: f64) -> f64 {
+    if (start..start + period).contains(&u) {
+        return u;
+    }
     let wrapped = start + (u - start).rem_euclid(period);
     if wrapped >= start + period {
         start

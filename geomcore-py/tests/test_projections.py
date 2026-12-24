@@ -1,6 +1,7 @@
 """Projection objects: `project_point`, `project_points` and `extrema`."""
 
 import math
+import pickle
 
 import pytest
 
@@ -219,3 +220,13 @@ def test_signed_distance_tells_the_side_of_the_surface():
     cylinder = Cylinder(Point.origin(), Vector.unit_z(), 1.0)
     bspline = cylinder.to_bspline_patch((0.0, math.pi), (0.0, 1.0))
     assert bspline.project_point(Point(0.0, 0.5, 0.5)).signed_distance == pytest.approx(-0.5)
+
+
+def test_signed_distance_reads_the_side_with_the_projection_tolerance():
+    fine = Tolerance(confusion=1e-10)
+    plane = Plane(Point.origin(), Vector.unit_z())
+    above = Point(0.5, 0.5, 1e-8)
+    projection = plane.project_point(above, fine)
+    assert projection.signed_distance == projection.distance == 1e-8
+    assert plane.project_points([above], fine) == [projection]
+    assert pickle.loads(pickle.dumps(projection)).signed_distance == 1e-8

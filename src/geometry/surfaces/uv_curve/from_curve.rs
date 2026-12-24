@@ -47,8 +47,9 @@ use crate::geometry::curves::{
     ParametricCurve, ParametricCurve2D,
 };
 use crate::geometry::surfaces::{ElementarySurface, ParametricSurface};
-use crate::math::elementary::curve::{in_period, wrap_to_turn};
+use crate::math::elementary::curve::wrap_to_turn;
 use crate::math::elementary::surface::{self as elementary, Turn};
+use crate::math::parameter_range::{wrap_angle, wrap_into_period};
 use crate::{Frame2D, Point, Point2D, Tolerance, Vector, Vector2D};
 
 /// Error returned when a 3D curve has no exact UV curve, a curve in a
@@ -576,7 +577,7 @@ fn line_on_cylinder(
         return Err(Curve3DToUvError::NotAnalytic);
     }
     let (x, y, z) = frame.local_coordinates(line.origin());
-    let u = angle_or_zero(y, x);
+    let u = wrap_to_turn(y.atan2(x));
     let v = z;
     let sign = if line.direction().dot(axis) >= 0.0 {
         1.0
@@ -766,7 +767,7 @@ pub(crate) fn meridian_arc_to_uv(
     if at.y.abs() + reach > FRAC_PI_2 + slack {
         return Err(Curve3DToUvError::ThroughPole);
     }
-    let origin = Point2D::new(in_period(at.x, 0.0, TAU), at.y - slope * middle);
+    let origin = Point2D::new(wrap_angle(at.x), at.y - slope * middle);
     let line = Line2D::new(origin, Vector2D::new(0.0, slope)).expect("a unit direction along v");
     let uv_curve = Curve2D::Line(line);
     verify_on_surface_at(
@@ -896,7 +897,10 @@ fn torus_poloidal(circle: &Circle, frame: crate::Frame) -> Result<Line2D, Curve3
     let z = frame.z_direction();
     let oc = circle.center() - frame.origin();
     let cf = circle.frame();
-    let u = frame_angle(frame, oc);
+    let u = wrap_to_turn(
+        oc.dot(frame.y_direction())
+            .atan2(oc.dot(frame.x_direction())),
+    );
     let mut v1 = oc.angle_with_reference(cf.x_direction(), oc.cross(z));
     if v1 < 0.0 {
         v1 += TAU;
@@ -928,8 +932,7 @@ fn angular_axis(frame: crate::Frame) -> Vector {
 /// The angle of `direction` about the frame's z axis, measured from its x
 /// direction towards its y direction and wrapped into `[0, 2π)`, whatever
 /// the frame's handedness.
-fn frame_angle(frame: crate::Frame, direction: impl Into<Vector>) -> f64 {
-    let direction = direction.into();
+fn frame_angle(frame: crate::Frame, direction: Direction) -> f64 {
     angle_or_zero(
         direction.dot(frame.y_direction()),
         direction.dot(frame.x_direction()),
@@ -945,7 +948,7 @@ fn frame_angle(frame: crate::Frame, direction: impl Into<Vector>) -> f64 {
 fn normalize_line2d_at_zero(line: Line2D, surface: &ElementarySurface) -> Line2D {
     let at_zero = line.point_at(0.0);
     let wrapped = |value: f64, start: f64, period: Option<f64>| {
-        period.map_or(value, |period| in_period(value, start, start + period))
+        period.map_or(value, |period| wrap_into_period(value, start, period))
     };
     let u = wrapped(at_zero.x, surface.u_bounds().0, surface.u_period());
     let v = wrapped(at_zero.y, surface.v_bounds().0, surface.v_period());
@@ -964,8 +967,9 @@ fn translate_line(line: Line2D, du: f64, dv: f64) -> Line2D {
 
 // ---- small helpers ----
 
-/// `atan2(y, x)` wrapped into `[0, 2π)`, returning `0` when both inputs are
-/// below the parametric-space tolerance (the angle is then undefined).
+/// `atan2(y, x)` wrapped into `[0, 2π)`, for the components of a unit
+/// direction: `0` when both are below the parametric-space tolerance (the
+/// angle is then undefined). A length has no such floor (ADR 0051).
 fn angle_or_zero(y: f64, x: f64) -> f64 {
     if x.abs() < Tolerance::DEFAULT.parametric && y.abs() < Tolerance::DEFAULT.parametric {
         0.0

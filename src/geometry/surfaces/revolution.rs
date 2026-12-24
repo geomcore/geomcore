@@ -276,7 +276,7 @@ impl RevolutionSurface {
         if sine == 0.0 && cosine == 0.0 {
             return 0.0;
         }
-        crate::math::elementary::curve::in_period(sine.atan2(cosine), 0.0, TAU)
+        crate::math::parameter_range::wrap_angle(sine.atan2(cosine))
     }
 
     /// The `(u, v)` of the closest point to `point`, for a profile in a
@@ -292,7 +292,7 @@ impl RevolutionSurface {
             (angle, near.parameter)
         } else {
             (
-                crate::math::elementary::curve::in_period(angle + PI, 0.0, TAU),
+                crate::math::parameter_range::wrap_angle(angle + PI),
                 far.parameter,
             )
         }
