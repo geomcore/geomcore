@@ -30,3 +30,9 @@ Only the plane through the apex short of the tangent angle is judged on the reac
 
 - `Plane::intersect_exact` with a `Cone` is unchanged: it reads the reach from the cone's reference circle, else the model extent.
 - Trimmed plane and cone patches tangent along a generator, a drafted or chamfered face meeting a flat one, meet along the generator, clipped to the patches, where they met at the apex alone.
+
+## Amendment: the apex stands for a conic only within confusion (#562)
+
+A plane within confusion of the apex, but not through it, cuts a true conic. It was read as passing through the apex whatever its tilt. Its conic runs `offset / sin(tilt from the nearest generator)` from the apex at its nearest: near a generator's tilt, thousands of confusions, and an ellipse metres long was answered as a point.
+
+The apex, or the two generators through it, now stands for the conic only where that distance is within confusion, or where the offset is within the rounding of the placements. Otherwise the conic is answered as for a plane farther from the apex. The tangent rule above comes first and is unchanged: a generator that stays within confusion of the plane over the reach is the answer. So of the planes this decision reads as the apex alone because the sum exceeds confusion, those off the apex now give their conic; a plane through it still gives the apex. The six untrimmed cases of #526 above pass `1e-13` to `5e-5` from the apex, thousands of roundings or more, and give the ellipses they cut, not the apex.

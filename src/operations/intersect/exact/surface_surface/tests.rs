@@ -421,13 +421,21 @@ fn test_a_plane_near_a_cone_apex_is_tangent_when_offset_and_drift_add_up_within_
             assert!(cone.contains(point, tol), "{point:?} off the cone");
         }
     }
-    for (offset, drift) in [(0.6, 0.6), (-0.6, 0.6), (0.0, 1.1)] {
+    // Straying farther, the generator is not on the plane, but the plane
+    // runs beside it: an ellipse as long as the offset over the drift per
+    // length, far from the apex (#562). Through the apex, that alone.
+    for (offset, drift) in [(0.6, 0.6), (-0.6, 0.6)] {
         let (_, result) = section(offset, drift);
-        assert!(
-            matches!(result, PlaneConeIntersection::ApexPoint(_)),
-            "offset {offset}, drift {drift}: expected the apex, got {result:?}"
-        );
+        let PlaneConeIntersection::Ellipse(ellipse) = result else {
+            panic!("offset {offset}, drift {drift}: expected the ellipse, got {result:?}");
+        };
+        assert!(ellipse.major_radius() > 1.0, "{ellipse:?}");
     }
+    let (_, result) = section(0.0, 1.1);
+    assert!(
+        matches!(result, PlaneConeIntersection::ApexPoint(_)),
+        "expected the apex, got {result:?}"
+    );
     // Untrimmed, the reach is the cone's own, out to its reference circle
     // about 2.1 from the apex, over which the generator drifts 0.13.
     let (plane, _) = section(0.6, 0.6);
@@ -1281,7 +1289,13 @@ fn test_torus_plane_villarceau_circles() {
     let tol = Tolerance::DEFAULT;
     let (torus, plane, side) = tilted_torus_and_plane(0.0);
     match torus.intersect_exact(&plane, tol) {
-        TorusPlaneIntersection::TwoCircles(c1, c2) => {
+        TorusPlaneIntersection::CrossingCircles(crossing) => {
+            let [c1, c2] = crossing.circles();
+            for &p in crossing.touching_points() {
+                for c in [c1, c2] {
+                    assert!((c.center().distance(p) - c.radius()).abs() < 1e-12, "{p:?}");
+                }
+            }
             for c in [c1, c2] {
                 assert!((c.radius() - 3.0).abs() < 1e-12);
                 assert!((c.center().distance(torus.center()) - 1.0).abs() < 1e-12);
@@ -1305,7 +1319,7 @@ fn test_torus_plane_villarceau_circles() {
     let (torus, plane, _) = tilted_torus_and_plane(-2.0 * (1.0f64 / 3.0).asin());
     assert!(matches!(
         torus.intersect_exact(&plane, tol),
-        TorusPlaneIntersection::TwoCircles(..)
+        TorusPlaneIntersection::CrossingCircles(_)
     ));
 }
 
@@ -1380,10 +1394,18 @@ fn test_torus_sphere_intersection() {
     // Wider, it touches the torus inside the hole at (−3, 0, 0) and from
     // inside at (5, 0, 0): two circles through both points.
     let bitangent = Sphere::new(Point::new(1.0, 0.0, 0.0), 4.0).unwrap();
-    let TorusSphereIntersection::TwoCircles(c1, c2) = torus.intersect_exact(&bitangent, tol) else {
-        panic!("expected two circles");
+    let TorusSphereIntersection::CrossingCircles(crossing) = torus.intersect_exact(&bitangent, tol)
+    else {
+        panic!("expected two crossing circles");
     };
-    for circle in [c1, c2] {
+    for touching in [Point::new(-3.0, 0.0, 0.0), Point::new(5.0, 0.0, 0.0)] {
+        let listed = crossing.touching_points();
+        assert!(
+            listed.iter().any(|p| p.distance(touching) < 1e-12),
+            "{listed:?}"
+        );
+    }
+    for circle in crossing.circles() {
         for k in 0..16 {
             let p = circle.point_at(k as f64 * 0.4);
             assert!(

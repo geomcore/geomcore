@@ -36,7 +36,7 @@ use crate::operations::intersect::{
     LineTorusIntersection, SurfaceSurfaceIntersection, intersect_conic_conic,
 };
 use crate::operations::intersect::{
-    CommonSphereConics, ConeConeIntersection, ConeCylinderIntersection,
+    CommonSphereConics, ConeConeIntersection, ConeCylinderIntersection, CrossingCircles,
     CylinderCylinderIntersection, PlaneConeIntersection, PlaneCylinderIntersection,
     PlanePlaneIntersection, PlaneSphereIntersection, SphereConeIntersection,
     SphereCylinderIntersection, SphereSphereIntersection, TorusConeIntersection,
@@ -160,6 +160,19 @@ impl PlaneSection for PlaneConeIntersection {
             PlaneConeIntersection::ApexPoint(p) => points.push(p),
         }
     }
+}
+
+/// The circles through the two points where a plane or a sphere touches a
+/// torus, with those points.
+fn crossing_circles(crossing: &CrossingCircles) -> Option<SurfaceSurfaceIntersection> {
+    let curves = crossing
+        .circles()
+        .map(|circle| IntersectionCurve::in_space(circle, false));
+    Some(SurfaceSurfaceIntersection::exact(
+        curves.into(),
+        crossing.touching_points().to_vec(),
+        false,
+    ))
 }
 
 /// The surfaces do not meet.
@@ -359,6 +372,7 @@ impl TorusPlaneIntersection {
             TorusPlaneIntersection::TwoCircles(c1, c2) => {
                 surface_curves([(c1, false), (c2, false)])
             }
+            TorusPlaneIntersection::CrossingCircles(circles) => crossing_circles(&circles),
             TorusPlaneIntersection::TangentCircle(c) => surface_curves([(c, true)]),
             TorusPlaneIntersection::Circle(c) => surface_curves([(c, false)]),
             TorusPlaneIntersection::Quartic(curve) => quartic(curve, tol),
@@ -380,6 +394,7 @@ impl TorusSphereIntersection {
             TorusSphereIntersection::TwoCircles(c1, c2) => {
                 surface_curves([(c1, false), (c2, false)])
             }
+            TorusSphereIntersection::CrossingCircles(circles) => crossing_circles(&circles),
             TorusSphereIntersection::TangentCircle(c) => surface_curves([(c, true)]),
             TorusSphereIntersection::Quartic(curve) => quartic(curve, tol),
             TorusSphereIntersection::TangentPoint(p) => contact_point(p),
