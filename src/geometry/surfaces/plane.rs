@@ -206,7 +206,7 @@ impl Plane {
         c: f64,
         d: f64,
     ) -> Result<Plane, PlaneConstructionError> {
-        if !(a.is_finite() && b.is_finite() && c.is_finite() && d.is_finite()) {
+        if !(Vector::new(a, b, c).has_finite_length() && d.is_finite()) {
             return Err(PlaneConstructionError::NonFinite);
         }
         if a * a + b * b + c * c <= f64::MIN_POSITIVE {

@@ -121,6 +121,25 @@ the Python distribution are versioned in lockstep.
 - Two B-spline faces sharing an edge within the tolerance, but not
   exactly, took 20 to 45 seconds and gave a curve of millions of poles.
   They now take milliseconds (#600).
+- Sweeping a circle, an ellipse, a parabola or a hyperbola almost in its
+  own plane makes a surface, and no longer panics; so does cutting such a
+  surface by a plane. Projections on it are right however flat it is
+  (#601).
+- The closest point of a very sharp parabola or hyperbola is no longer lost
+  among parameters that lie close together: roots merged when they were
+  within the confusion in the parameter, not in space (#601).
+- In Python, a piece of a Bézier curve or surface keeps its bounds when it
+  is pickled or copied. It came back over [0, 1], another shape (#602).
+- A derivative of a B-spline surface above its degree is zero at once. In
+  Python an order above 1000 raises `ValueError`; it could end the
+  interpreter, out of memory (#603).
+- A direction longer than about 1e154, whose square overflows, is refused
+  with a construction error. It was taken as zero, and an axis or a plane
+  built on it was broken or panicked (#604).
+- In Python, the fitting methods release the interpreter lock (#605).
+- In Python, `points_at_array` and `normals_array` of a surface take an
+  empty list, `minimum_distance` names itself in its errors, and the stubs
+  take an array of weights (#606).
 
 ## [0.56.0] - 2026-12-24
 

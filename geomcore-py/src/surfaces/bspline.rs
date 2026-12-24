@@ -263,6 +263,7 @@ shape_methods! {
         text_signature = "(points, u_degree, v_degree, u_pole_count, v_pole_count, parametrization=\"centripetal\")"
     )]
     fn approximate(
+        py: Python<'_>,
         points: PointGrid,
         u_degree: usize,
         v_degree: usize,
@@ -273,14 +274,14 @@ shape_methods! {
         let param = geomcore::PointParametrization::from(parametrization);
         let points = points.0;
         Ok(PyBSplineSurface(
-            BSplineSurface::approximate(
+            py.detach(|| BSplineSurface::approximate(
                 &points,
                 u_degree,
                 v_degree,
                 u_pole_count,
                 v_pole_count,
                 param,
-            )
+            ))
             .map_err(python_error)?,
         ))
     }
@@ -303,6 +304,7 @@ shape_methods! {
         text_signature = "(points, u_degree, v_degree, max_deviation, parametrization=\"centripetal\")"
     )]
     fn approximate_within(
+        py: Python<'_>,
         points: PointGrid,
         u_degree: usize,
         v_degree: usize,
@@ -312,7 +314,7 @@ shape_methods! {
         let param = geomcore::PointParametrization::from(parametrization);
         let points = points.0;
         Ok(crate::approximation::PySurfaceApproximation(
-            BSplineSurface::approximate_within(&points, u_degree, v_degree, max_deviation, param)
+            py.detach(|| BSplineSurface::approximate_within(&points, u_degree, v_degree, max_deviation, param))
                 .map_err(python_error)?,
         ))
     }

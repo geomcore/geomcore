@@ -44,10 +44,20 @@ pub(crate) fn check_curve_order(order: u32) -> PyResult<()> {
         Err(invalid_argument(
             "order must be >= 1 (use point_at for order 0)",
         ))
+    } else if order > HIGHEST_ORDER {
+        Err(invalid_argument(format!(
+            "order {order} is not supported (it must be <= {HIGHEST_ORDER})"
+        )))
     } else {
         Ok(())
     }
 }
+
+/// The highest derivative order taken: a rational B-spline builds its
+/// derivative from those of every lower order, so an order typed wrong
+/// would ask for all the memory there is (#603). Derivatives overflow long
+/// before it.
+const HIGHEST_ORDER: u32 = 1000;
 
 /// Checks a surface derivative order satisfies
 /// `1 <= du + dv <= highest`, `highest` being the surface's
@@ -57,7 +67,11 @@ pub(crate) fn check_surface_order<S: geomcore::prelude::ParametricSurface>(
     du: u32,
     dv: u32,
 ) -> PyResult<()> {
-    check_order_up_to(du, dv, surface.highest_derivative_order())
+    check_order_up_to(
+        du,
+        dv,
+        surface.highest_derivative_order().min(HIGHEST_ORDER),
+    )
 }
 
 /// Checks a surface derivative order satisfies `1 <= du + dv <= highest`.

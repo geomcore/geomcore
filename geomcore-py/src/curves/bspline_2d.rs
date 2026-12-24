@@ -59,11 +59,11 @@ shape_methods! {
         signature = (points, degree, parametrization = PyPointParametrization::Centripetal),
         text_signature = "(points, degree, parametrization=\"centripetal\")"
     )]
-    fn interpolate(points: Points<Point2D>, degree: usize, parametrization: PyPointParametrization) -> PyResult<Self> {
+    fn interpolate(py: Python<'_>, points: Points<Point2D>, degree: usize, parametrization: PyPointParametrization) -> PyResult<Self> {
         let param = geomcore::PointParametrization::from(parametrization);
         let points = points.0;
         Ok(PyBSplineCurve2D(
-            BSplineCurve2D::interpolate(&points, degree, param)
+            py.detach(|| BSplineCurve2D::interpolate(&points, degree, param))
                 .map_err(|error| crate::errors::count_error(error, degree, points.len(), "points"))?,
         ))
     }
@@ -81,6 +81,7 @@ shape_methods! {
         text_signature = "(points, degree, pole_count, parametrization=\"centripetal\")"
     )]
     fn approximate(
+        py: Python<'_>,
         points: Points<Point2D>,
         degree: usize,
         pole_count: usize,
@@ -89,7 +90,7 @@ shape_methods! {
         let param = geomcore::PointParametrization::from(parametrization);
         let points = points.0;
         Ok(PyBSplineCurve2D(
-            BSplineCurve2D::approximate(&points, degree, pole_count, param).map_err(python_error)?,
+            py.detach(|| BSplineCurve2D::approximate(&points, degree, pole_count, param)).map_err(python_error)?,
         ))
     }
 
@@ -110,6 +111,7 @@ shape_methods! {
         text_signature = "(points, degree, max_deviation, parametrization=\"centripetal\")"
     )]
     fn approximate_within(
+        py: Python<'_>,
         points: Points<Point2D>,
         degree: usize,
         max_deviation: f64,
@@ -118,7 +120,7 @@ shape_methods! {
         let param = geomcore::PointParametrization::from(parametrization);
         let points = points.0;
         Ok(crate::approximation::PyCurveApproximation2D(
-            BSplineCurve2D::approximate_within(&points, degree, max_deviation, param)
+            py.detach(|| BSplineCurve2D::approximate_within(&points, degree, max_deviation, param))
                 .map_err(python_error)?,
         ))
     }

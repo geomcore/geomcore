@@ -28,6 +28,8 @@ else:
 _FloatArray = numpy.typing.NDArray[numpy.float64]
 # Parameters take any sequence (a list, a tuple) or a numpy array.
 _Floats = Union[Sequence[float], numpy.typing.NDArray[Any]]
+# Rows of numbers, or an `(N, M)` array.
+_FloatGrid = Union[Sequence[_Floats], numpy.typing.NDArray[Any]]
 _Ints = Union[Sequence[int], numpy.typing.NDArray[Any]]
 # A point argument takes a point, or a sequence of its coordinates: a tuple,
 # a list or a row of an array (#322). A list of points takes a list of
@@ -2134,7 +2136,7 @@ class _CurveMethodsInEitherDimension(
         numpy array with one row of coordinates per parameter.
         """
     def derivative(self, u: float, order: int) -> _VectorType:
-        """Evaluate the derivative of the given order (>= 1) at `u`."""
+        """Evaluate the derivative of the given order (1 to 1000) at `u`."""
     def first_derivatives(self, u: float) -> Tuple[_PointType, _VectorType]:
         """The point and the first derivative at parameter `u`."""
     def second_derivatives(self, u: float) -> Tuple[_PointType, _VectorType, _VectorType]:
@@ -3718,8 +3720,8 @@ class _ParametricSurfaceMethods:
         """
     def derivative(self, u: float, v: float, du: int, dv: int) -> Vector:
         """Evaluate the partial derivative of order (du, dv), with
-        du+dv >= 1: of every order on the plane, cylinder, cone,
-        sphere and torus, and du+dv <= 2 on the other surfaces.
+        1 <= du+dv <= 1000, or <= 2 on a surface with an
+        `OffsetSurface` in it.
         """
     def first_derivatives(self, u: float, v: float) -> Tuple[Point, Tuple[Vector, Vector]]:
         """The point and the first partial derivatives `(du, dv)` at
@@ -4478,7 +4480,7 @@ class BSplineSurface(
         u_degree: int,
         v_degree: int,
         poles: _PointGrid,
-        weights: Sequence[_Floats],
+        weights: _FloatGrid,
         u_knots: _Floats,
         u_multiplicities: _Ints,
         v_knots: _Floats,
@@ -4526,7 +4528,7 @@ class BSplineSurface(
         poles: _PointGrid,
         u_flat_knots: _Floats,
         v_flat_knots: _Floats,
-        weights: Optional[Sequence[_Floats]] = None,
+        weights: Optional[_FloatGrid] = None,
         u_periodic: bool = False,
         v_periodic: bool = False,
     ) -> BSplineSurface:
@@ -4667,7 +4669,7 @@ class BezierSurface(
         u_degree: int,
         v_degree: int,
         poles: _PointGrid,
-        weights: Sequence[_Floats],
+        weights: _FloatGrid,
     ) -> BezierSurface:
         """Build a rational Bézier surface with a positive weight per pole,
         laid out as `poles`.

@@ -51,6 +51,10 @@ shape_methods! {
 
     fn __reduce__<'py>(slf: &pyo3::Bound<'py, Self>) -> pyo3::PyResult<pyo3::Bound<'py, pyo3::types::PyTuple>> {
         let this = slf.borrow();
+        if this.0.bounds() != (0.0, 1.0) {
+            // The constructors take a curve over [0, 1]; a piece keeps its bounds.
+            return crate::pickling::reduce(slf.as_any(), Some("from_bspline"), (this.to_bspline(),));
+        }
         match this.weights() {
             Some(weights) => crate::pickling::reduce(
                 slf.as_any(),

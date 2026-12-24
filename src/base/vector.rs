@@ -136,6 +136,14 @@ impl Vector2D {
         self.x.is_finite() && self.y.is_finite()
     }
 
+    /// Whether every coordinate is finite, and the squared length too, as
+    /// normalizing takes: past about 1e154 it overflows, and the normalized
+    /// vector would be zero.
+    #[inline]
+    pub(crate) fn has_finite_length(self) -> bool {
+        self.square_magnitude().is_finite()
+    }
+
     /// Normalized vector.
     ///
     /// Returns `None` if the squared magnitude is below `f64::MIN_POSITIVE`.
@@ -472,6 +480,14 @@ impl Vector {
     /// ```
     pub fn is_finite(self) -> bool {
         self.x.is_finite() && self.y.is_finite() && self.z.is_finite()
+    }
+
+    /// Whether every coordinate is finite, and the squared length too, as
+    /// normalizing takes: past about 1e154 it overflows, and the normalized
+    /// vector would be zero.
+    #[inline]
+    pub(crate) fn has_finite_length(self) -> bool {
+        self.square_magnitude().is_finite()
     }
 
     /// Normalized vector.

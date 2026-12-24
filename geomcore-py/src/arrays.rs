@@ -135,6 +135,10 @@ pub(crate) fn read_points<P: Coordinates>(
 
 /// The `(u, v)` pairs of an `(N, 2)` array-like.
 pub(crate) fn read_pairs(object: &Bound<'_, PyAny>, name: &str) -> PyResult<Vec<(f64, f64)>> {
+    if object.len().is_ok_and(|length| length == 0) {
+        // An empty list, or an array of shape `(0,)`, holds no pairs.
+        return Ok(Vec::new());
+    }
     let (floats, _) = read(object, 1, &[2], name)?;
     let (pairs, _) = floats.as_chunks::<2>();
     Ok(pairs.iter().map(|&[u, v]| (u, v)).collect())

@@ -86,11 +86,13 @@ shape_methods! {
     #[staticmethod]
     #[pyo3(signature = (points, tol = None))]
     fn fit(
+        py: pyo3::Python<'_>,
         points: crate::arrays::Points<geomcore::Point>,
         tol: Option<crate::values::ToleranceArgument>,
     ) -> PyResult<crate::fit::PyCircleFit> {
+        let tol = crate::tolerance(tol);
         Ok(crate::fit::PyCircleFit(
-            Circle::fit(&points.0, crate::tolerance(tol)).map_err(python_error)?,
+            py.detach(|| Circle::fit(&points.0, tol)).map_err(python_error)?,
         ))
     }
 

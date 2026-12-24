@@ -48,7 +48,7 @@ def test_two_dimensional_extrema_say_what_they_take():
         circle.extrema(Line(ORIGIN, Z))  # type: ignore[call-overload]
     with raises(
         TypeError,
-        "extrema of a 2D curve takes a Point2D, a sequence of 2 numbers or a 2D curve, not str",
+        "minimum_distance of a 2D curve takes a 2D curve (project_point takes a Point2D), not str",
     ):
         circle.minimum_distance("circle")  # type: ignore[arg-type]
 

@@ -121,7 +121,7 @@ impl ExtrusionSurface {
         profile: Curve,
         direction: Vector,
     ) -> Result<ExtrusionSurface, ExtrusionSurfaceConstructionError> {
-        if !direction.is_finite() {
+        if !direction.has_finite_length() {
             return Err(ExtrusionSurfaceConstructionError::NonFinite);
         }
         let direction = direction
@@ -150,6 +150,8 @@ impl ExtrusionSurface {
         let crossing = normal.dot(direction);
         let section = Section::carried(
             &self.profile,
+            normal,
+            direction,
             |v| v - (v.dot(normal) / crossing) * direction,
             |p| p - ((p - origin).dot(normal) / crossing) * direction,
         )
@@ -422,20 +424,32 @@ impl Section {
         let anchor = anchor(profile);
         Section::carried(
             profile,
+            direction,
+            direction,
             |v| v - v.dot(direction) * direction,
             |p| p - (p - anchor).dot(direction) * direction,
         )
     }
 
     /// The profile carried by the affine map taking a point `p` to
-    /// `point(p)`, whose linear part is `linear`. The map moves points
-    /// along the direction only, and `linear` takes the direction to
-    /// zero, so a profile vector it collapses runs along the direction.
+    /// `point(p)`, whose linear part is `linear`, into a plane of normal
+    /// `normal`. The map moves points along `direction` only, and `linear`
+    /// takes `direction` to zero, so a profile vector it collapses runs
+    /// along it.
     fn carried(
         profile: &Curve,
+        normal: Direction,
+        direction: Direction,
         linear: impl Fn(Direction) -> Vector,
         point: impl Fn(Point) -> Point,
     ) -> Result<Section, ExtrusionSurfaceConstructionError> {
+        // A conic holding the direction in its plane folds onto a line: a
+        // section flatter than that is thinner than the rounding of its axes.
+        let flat = |frame: Frame| {
+            frame
+                .z_direction()
+                .is_perpendicular(direction, Tolerance::DEFAULT.angular)
+        };
         let section = match profile {
             Curve::Line(line) => {
                 let along = linear(line.direction());
@@ -464,6 +478,8 @@ impl Section {
                     point(circle.center()),
                     radius * linear(frame.x_direction()),
                     radius * linear(frame.y_direction()),
+                    normal,
+                    flat(frame),
                 )
             }
             Curve::Ellipse(ellipse) => {
@@ -472,6 +488,8 @@ impl Section {
                     point(ellipse.center()),
                     ellipse.major_radius() * linear(frame.x_direction()),
                     ellipse.minor_radius() * linear(frame.y_direction()),
+                    normal,
+                    flat(frame),
                 )
             }
             Curve::Parabola(parabola) => {
@@ -482,6 +500,8 @@ impl Section {
                     linear(frame.y_direction()),
                     axis * (0.25 / parabola.focal_distance()),
                     axis.magnitude() <= ROUNDING,
+                    normal,
+                    flat(frame),
                 )
             }
             Curve::Hyperbola(hyperbola) => {
@@ -490,6 +510,8 @@ impl Section {
                     point(hyperbola.center()),
                     hyperbola.major_radius() * linear(frame.x_direction()),
                     hyperbola.minor_radius() * linear(frame.y_direction()),
+                    normal,
+                    flat(frame),
                 )
             }
             Curve::BSpline(curve) => {
@@ -571,11 +593,6 @@ fn carried_poles(
     Ok(carried)
 }
 
-/// Whether `a` and `b` are parallel up to rounding (either may be zero).
-fn parallel(a: Vector, b: Vector) -> bool {
-    a.cross(b).magnitude() <= ROUNDING * a.magnitude() * b.magnitude()
-}
-
 /// The unit vector along the longer of two parallel vectors.
 fn fold_direction(a: Vector, b: Vector) -> Vector {
     let longer = if a.magnitude() >= b.magnitude() { a } else { b };
@@ -584,13 +601,28 @@ fn fold_direction(a: Vector, b: Vector) -> Vector {
         .expect("a conic's carried axes are not both zero")
 }
 
+/// The frame at `origin` of a conic section in the plane across `normal`:
+/// its x direction along `x`, its y direction on the side of `y`, which is
+/// perpendicular to `x` up to rounding. The plane is known, so it is not
+/// read from `x` and `y`: a conic swept almost in its own plane leaves `y`
+/// hardly longer than its rounding, which tilts it (#601).
+fn section_frame(origin: Point, x: Vector, y: Vector, normal: Direction) -> Option<Frame> {
+    let normal = if x.cross(y).dot(normal) < 0.0 {
+        -normal
+    } else {
+        normal
+    };
+    Frame::new(origin, normal, x).ok()
+}
+
 /// The section `center + cos(t)*x + sin(t)*y` of a circle or ellipse.
 ///
 /// Shifting the parameter by `t0` with `tan(2*t0) = 2 x·y / (|x|² − |y|²)`
 /// makes the two axes perpendicular, the first the longer: an ellipse,
-/// unless the two are parallel and the section folds onto a line.
-fn elliptic(center: Point, x: Vector, y: Vector) -> Section {
-    let shape = if parallel(x, y) {
+/// unless the conic holds the direction in its plane (`flat`) and the
+/// section folds onto a line.
+fn elliptic(center: Point, x: Vector, y: Vector, normal: Direction, flat: bool) -> Section {
+    let shape = if flat {
         let direction = fold_direction(x, y);
         let (cosine, sine) = (x.dot(direction), y.dot(direction));
         SectionShape::Folded {
@@ -605,8 +637,7 @@ fn elliptic(center: Point, x: Vector, y: Vector) -> Section {
         let (cos, sin) = (shift.cos(), shift.sin());
         let (major, minor) = (cos * x + sin * y, cos * y - sin * x);
         let (major_radius, minor_radius) = (major.magnitude(), minor.magnitude());
-        let ellipse = Frame::from_axes(center, major, minor, major.cross(minor))
-            .ok()
+        let ellipse = section_frame(center, major, minor, normal)
             .and_then(|frame| {
                 Ellipse::from_frame(frame, major_radius, minor_radius.min(major_radius)).ok()
             })
@@ -628,8 +659,16 @@ fn elliptic(center: Point, x: Vector, y: Vector) -> Section {
 ///
 /// Shifting the parameter by `t0 = −linear·quadratic / (2 |quadratic|²)`
 /// makes the linear term perpendicular to the quadratic one: a parabola,
-/// unless the two are parallel and the section folds onto a line.
-fn parabolic(apex: Point, linear: Vector, quadratic: Vector, straight: bool) -> Section {
+/// unless the conic holds the direction in its plane (`flat`) and the
+/// section folds onto a line.
+fn parabolic(
+    apex: Point,
+    linear: Vector,
+    quadratic: Vector,
+    straight: bool,
+    normal: Direction,
+    flat: bool,
+) -> Section {
     let shape = if straight {
         SectionShape::Curve {
             curve: Line::new(apex, linear)
@@ -638,7 +677,7 @@ fn parabolic(apex: Point, linear: Vector, quadratic: Vector, straight: bool) -> 
             shift: 0.0,
             scale: 1.0 / linear.magnitude(),
         }
-    } else if parallel(linear, quadratic) {
+    } else if flat {
         let direction = fold_direction(quadratic, linear);
         SectionShape::Folded {
             direction,
@@ -652,8 +691,7 @@ fn parabolic(apex: Point, linear: Vector, quadratic: Vector, straight: bool) -> 
         let vertex = apex + shift * linear + (shift * shift) * quadratic;
         let tangent = linear + (2.0 * shift) * quadratic;
         let speed = tangent.magnitude();
-        let parabola = Frame::from_axes(vertex, quadratic, tangent, quadratic.cross(tangent))
-            .ok()
+        let parabola = section_frame(vertex, quadratic, tangent, normal)
             .and_then(|frame| {
                 Parabola::from_frame(frame, speed * speed / (4.0 * quadratic.magnitude())).ok()
             })
@@ -672,12 +710,14 @@ fn parabolic(apex: Point, linear: Vector, quadratic: Vector, straight: bool) -> 
 
 /// The section `center + cosh(t)*x + sinh(t)*y` of a hyperbola.
 ///
-/// Shifting the parameter by `t0` with
-/// `tanh(2*t0) = −2 x·y / (|x|² + |y|²)` makes the two axes perpendicular:
-/// a hyperbola, unless the two are parallel and the section folds onto a
-/// line.
-fn hyperbolic(center: Point, x: Vector, y: Vector) -> Section {
-    let shape = if parallel(x, y) {
+/// The terms `eᵗ (x + y)/2` and `e⁻ᵗ (x − y)/2` run along the asymptotes.
+/// Shifting the parameter by `t0 = ln(|x − y| / |x + y|) / 2` makes them
+/// equally long, and their sum and difference, the two axes, perpendicular:
+/// a hyperbola, unless the conic holds the direction in its plane (`flat`)
+/// and the section folds onto a line. The hyperbolic tangent of `2*t0` tells the same shift, but nears
+/// one, and loses it, as the section flattens.
+fn hyperbolic(center: Point, x: Vector, y: Vector, normal: Direction, flat: bool) -> Section {
+    let shape = if flat {
         let direction = fold_direction(x, y);
         SectionShape::Folded {
             direction,
@@ -687,12 +727,14 @@ fn hyperbolic(center: Point, x: Vector, y: Vector) -> Section {
             },
         }
     } else {
-        let ratio = -2.0 * x.dot(y) / (x.square_magnitude() + y.square_magnitude());
-        let shift = 0.5 * ratio.atanh();
-        let (cosh, sinh) = (shift.cosh(), shift.sinh());
-        let (major, minor) = (cosh * x + sinh * y, sinh * x + cosh * y);
-        let hyperbola = Frame::from_axes(center, major, minor, major.cross(minor))
-            .ok()
+        // `x + y` and `x - y` run along the asymptotes.
+        let (rising, falling) = (x + y, x - y);
+        let (rise, fall) = (rising.magnitude(), falling.magnitude());
+        let shift = 0.5 * (fall / rise).ln();
+        let half = 0.5 * (rise * fall).sqrt();
+        let (rising, falling) = (rising * (half / rise), falling * (half / fall));
+        let (major, minor) = (rising + falling, rising - falling);
+        let hyperbola = section_frame(center, major, minor, normal)
             .and_then(|frame| {
                 Hyperbola::from_frame(frame, major.magnitude(), minor.magnitude()).ok()
             })
@@ -719,15 +761,14 @@ impl Fold {
                 phase + (value / amplitude).clamp(-1.0, 1.0).acos()
             }
             Fold::Polynomial { linear, quadratic } => {
-                if quadratic == 0.0 {
-                    return value / linear;
-                }
                 let discriminant = linear * linear + 4.0 * quadratic * value;
                 if discriminant <= 0.0 {
                     return -linear / (2.0 * quadratic);
                 }
-                // The root of larger magnitude, free of cancellation.
-                -(linear + discriminant.sqrt().copysign(linear)) / (2.0 * quadratic)
+                // The root of smaller magnitude, free of cancellation: the
+                // other runs away as the quadratic term vanishes, and there
+                // the section is off its line by more than its rounding.
+                2.0 * value / (linear + discriminant.sqrt().copysign(linear))
             }
             Fold::Hyperbolic { cosine, sine } => hyperbolic_parameter(cosine, sine, value),
         }
