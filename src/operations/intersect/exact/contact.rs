@@ -225,6 +225,46 @@ pub(crate) fn offset_within_rounding(offset: f64, size: f64) -> bool {
     offset <= OFFSET_ROUNDING * size
 }
 
+/// Whether `offset`, how far `first` and `second` miss each other by at
+/// `point`, is within the rounding of `size`, the largest length it was
+/// computed from, and of the distances from where the surfaces are placed
+/// to `point`: no offset.
+#[cold]
+#[inline(never)]
+pub(crate) fn offset_within_placement_rounding(
+    (first, second): (&impl ContactSurface, &impl ContactSurface),
+    offset: f64,
+    point: Point,
+    size: f64,
+) -> bool {
+    within_rounding(offset, [first.anchor(), second.anchor()], point, size)
+}
+
+/// Whether a cone whose apex is `gap` off `surface`, within
+/// `tol.confusion`, is read as having it there. `surface` is its tangent
+/// plane near the apex, which the cone's section leaves by up to
+/// `gap / sin`, at the angle of the generator nearest that plane: the
+/// curve through the apex stands for it only where that is within
+/// confusion (ADR 0057), or the gap within the rounding of `size`.
+#[cold]
+#[inline(never)]
+pub(crate) fn apex_reads_as_on(
+    cone: &Cone,
+    surface: &impl ContactSurface,
+    gap: f64,
+    size: f64,
+    tol: Tolerance,
+) -> bool {
+    let apex = cone.apex();
+    let past_nearest = surface.second_form(apex).map(|form| {
+        let axis = cone.frame().z_direction();
+        let tilt = form.normal.dot(axis).abs().min(1.0).asin();
+        (tilt - cone.half_angle().abs()).sin().abs()
+    });
+    past_nearest.is_some_and(|sine| gap <= tol.confusion * sine)
+        || within_rounding(gap, [cone.anchor(), surface.anchor()], apex, size)
+}
+
 /// Whether `offset`, computed from lengths up to `size` between surfaces
 /// placed by `anchors`, is within their rounding near `contact`: no
 /// offset. A surface's lengths are measured from its anchor, and its

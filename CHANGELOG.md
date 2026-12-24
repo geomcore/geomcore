@@ -9,6 +9,47 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+### Added
+
+- `CrossingCircles`: the two circles where a plane or a sphere touching a
+  torus twice meets it, with the two points where the surfaces touch
+  (#565).
+
+### Changed
+
+- `TorusPlaneIntersection` and `TorusSphereIntersection` gain a
+  `CrossingCircles` variant for the Villarceau circles of a plane and the
+  two circles of a sphere touching the torus twice, which came back as
+  `TwoCircles`. A `match` on either enum needs the new arm. `TwoCircles`
+  now holds circles that do not cross where the surfaces touch.
+
+### Fixed
+
+- An elbow and its straight pipe, a cylinder of the tube's radius tangent
+  to the torus's centre circle, meet in closed form: the tube circle they
+  share is a tangent curve, and the rest of the intersection is complete
+  (#561). They were left to the numeric search.
+- A plane or a sphere within tolerance of a cone's apex, but not through
+  it, gives its own curve where that strays from the apex, instead of the
+  apex or the generators through it (#562). Near a generator's tilt, an
+  ellipse metres long came back as one point. Two parallel cones, which
+  meet in a plane, follow.
+- A cone whose apex is within tolerance of a cylinder or of another cone,
+  but not on it, gives its own curve where a generator runs close to that
+  surface, up to hundreds of tolerances from the curve through the apex
+  that stood for it (#562).
+- A sphere centred on a torus's centre circle, wider than the tube by less
+  than the tolerance, gives its two loops in closed form, complete (#563).
+- Two cones with a generator each along the same direction no longer give
+  a spurious branch of zero width (#564).
+- A plane or a sphere touching a torus at two points lists both in
+  `contact_points` (#565).
+- The fit of a closed-form intersection curve that cannot follow the curve
+  within tolerance now fails, and the pair goes to the numeric search. A
+  segment at the shortest step was kept whatever its error.
+- A point of the curve of a cone and another quadric, where the curve
+  turns back a hair from the cone's apex, could be 1e-5 off the cone.
+
 ## [0.55.2] - 2026-12-22
 
 ### Fixed

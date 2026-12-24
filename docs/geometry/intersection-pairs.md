@@ -57,8 +57,9 @@ cuts a spiric section: two loops around the axis, one loop or two
 one crossing itself where the plane touches the inside of the tube, that
 point in `contact_points`. A sphere off the axis meets it in a quartic of the
 same shapes. A sphere touching it twice meets it in two circles through
-both points, and one centred in the torus's plane can hold two tube
-circles. A plane or a sphere that touches the torus and meets it nowhere
+both points, as a plane touching it twice does in the two Villarceau
+circles: both points are in `contact_points`. A sphere centred in the
+torus's plane can hold two tube circles. A plane or a sphere that touches the torus and meets it nowhere
 else gives that point. A horn or spindle torus, whose tube circles cross
 on its axis, runs the numeric search away from the special positions.
 A cylinder or a cone off the torus's axis meets it in a curve of degree
@@ -67,8 +68,12 @@ to four of its points, the roots of a quartic. A pipe through the tube
 cuts two loops, one along a diameter four, and one touching the torus
 crosses itself there, that point in `contact_points`, as does a cone
 whose apex lies on the torus. One touching it and meeting it nowhere
-else gives that point. A horn or spindle torus, or a cylinder or a cone
-holding a tube circle, runs the numeric search.
+else gives that point. A straight pipe leaving an elbow, a cylinder of
+the tube's radius along the centre circle's tangent, touches it all along
+a tube circle: it comes back as a tangent curve
+(`OcticCurve::shared_circle`), with the loop of the rest of the curve. A
+horn or spindle torus, or a cone holding a tube circle, runs the numeric
+search.
 Two tori off one axis meet in an `OcticCurve` too, read along the first
 one's tube circles: two loops for rings linked like a chain, loops
 crossing where tori side by side touch, a point where they touch and

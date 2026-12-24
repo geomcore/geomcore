@@ -26,7 +26,7 @@ pub use exact::curve_surface::{
 };
 pub use exact::quartic::{OcticCurve, QuarticBranch, QuarticCurve};
 pub use exact::surface_surface::{
-    CommonSphereConics, ConeConeIntersection, ConeCylinderIntersection,
+    CommonSphereConics, ConeConeIntersection, ConeCylinderIntersection, CrossingCircles,
     CylinderCylinderIntersection, LatitudeRing, PlaneConeIntersection, PlaneCylinderIntersection,
     PlanePlaneIntersection, PlaneSphereIntersection, SharedGenerator, SharedGenerators,
     SphereConeIntersection, SphereCylinderIntersection, SphereSphereIntersection,

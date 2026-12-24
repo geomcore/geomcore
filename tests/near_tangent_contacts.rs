@@ -218,8 +218,6 @@ enum Exact {
     Loops { count: usize, distance: f64 },
     /// Nothing near the contact: the surfaces stand apart there.
     Apart,
-    /// Not read in closed form: a curve the closed form cannot resolve.
-    NotAnalytic,
 }
 
 /// Checks the answer against the exact curve near `contact`: its
@@ -256,9 +254,6 @@ fn check(
                 None => answer.name.starts_with("Tangent"),
             };
             assert!(touches, "{case}: {} for a contact", answer.name);
-        }
-        Exact::NotAnalytic => {
-            assert_eq!(answer.name, "NotAnalytic", "{case}");
         }
         Exact::Apart => {
             let near = match &answer.curve {
@@ -923,7 +918,11 @@ fn test_a_plane_a_hair_off_the_villarceau_circles_meets_the_torus_in_a_quartic()
     let torus = Torus::new(Point::ORIGIN, Vector::Z, 4.0, 1.0).unwrap();
     let tilt = 0.25f64.asin();
     let normal = Vector::new(tilt.sin(), 0.0, tilt.cos());
-    for (offset, expected) in [(0.0, "TwoCircles"), (1e-8, "Quartic"), (-1e-8, "Quartic")] {
+    for (offset, expected) in [
+        (0.0, "CrossingCircles"),
+        (1e-8, "Quartic"),
+        (-1e-8, "Quartic"),
+    ] {
         let plane = Plane::new(Point::ORIGIN + normal * offset, normal).unwrap();
         let got = name(&torus.intersect_exact(&plane, TOL));
         assert_eq!(got, expected, "offset {offset:e}");
@@ -1415,14 +1414,11 @@ fn test_tori_sharing_a_tube_circle_read_their_other_contact_by_its_offset() {
     );
 }
 
-/// The offsets of the sweep but one confusion through, the edge of
-/// holding the tube circle, which rounding decides either way, and a few
-/// confusions either way just beyond it, where the band of tube circles
-/// the curve runs across is thinnest (#452).
+/// The offsets of the sweep, and a few confusions either way beyond one
+/// (#452).
 fn holding_offsets() -> Vec<f64> {
     OFFSETS
         .into_iter()
-        .filter(|&offset| offset != 1.0)
         .chain([1.5, -1.5, 3.0, -3.0, 6.0, -6.0])
         .collect()
 }
@@ -1431,9 +1427,9 @@ fn holding_offsets() -> Vec<f64> {
 /// wider, it passes `d` through the torus all along the tube circle, which
 /// bends alike, and the curve is two loops around the tube, `√(2d / κ)`
 /// from it, `κ = R / (r (R + r cos v))` across it, nearest at the inner
-/// equator where `κ = 4/3`; narrower, it stands apart. Within confusion
-/// of holding the tube circle, the loops are a band of tube circles too
-/// thin for the closed form to read, and it gives up.
+/// equator where `κ = 4/3`; narrower, it stands apart. So it is within
+/// confusion of holding the tube circle too: the loops stay hundreds of
+/// times as far from it (#563).
 #[test]
 fn test_a_sphere_near_holding_a_tube_circle_of_its_radius_reads_its_offset() {
     sweep_offsets(
@@ -1446,8 +1442,6 @@ fn test_a_sphere_near_holding_a_tube_circle_of_its_radius_reads_its_offset() {
         |d| {
             if d < 0.0 {
                 Exact::Apart
-            } else if d <= TOL.confusion {
-                Exact::NotAnalytic
             } else {
                 Exact::Loops {
                     count: 2,
@@ -1463,8 +1457,7 @@ fn test_a_sphere_near_holding_a_tube_circle_of_its_radius_reads_its_offset() {
 /// A sphere of the tube's radius centred `d` inside the centre circle:
 /// its centre `d` nearer the inner equator, it passes through the torus
 /// on the inner half of the tube circle and stands apart on the outer,
-/// one loop `√(2d / κ)` from the inner equator, which the closed form
-/// gives up on within confusion of holding the tube circle.
+/// one loop `√(2d / κ)` from the inner equator.
 #[test]
 fn test_a_sphere_near_holding_a_tube_circle_off_centre_reads_its_offset() {
     for (name, transform, scale) in placements() {
@@ -1481,8 +1474,6 @@ fn test_a_sphere_near_holding_a_tube_circle_off_centre_reads_its_offset() {
                     .unwrap();
                 let exact = if d == 0.0 {
                     Exact::Touching
-                } else if -d <= TOL.confusion {
-                    Exact::NotAnalytic
                 } else {
                     Exact::Loops {
                         count: 1,

@@ -63,8 +63,9 @@ use tube_circles::{OtherPlane, TubeCircles};
 pub(super) use tube_circles::{torus_plane, torus_sphere};
 
 use super::contact::{
-    ContactSurface, offset_within_rounding, parted_conics_read_as_given, reads_as_touching,
-    reads_as_touching_across, reads_as_touching_out_of_line,
+    ContactSurface, apex_reads_as_on, offset_within_placement_rounding, offset_within_rounding,
+    parted_conics_read_as_given, reads_as_touching, reads_as_touching_across,
+    reads_as_touching_out_of_line,
 };
 use super::surface_surface::{
     ConeConeIntersection, ConeCylinderIntersection, CylinderCylinderIntersection,
@@ -763,7 +764,8 @@ pub(super) fn sphere_off_cone_axis(
         Component::Around { branch: 1.0 },
         Component::Around { branch: -1.0 },
     ];
-    if (apex_distance - radius).abs() <= tol.confusion {
+    let apex_gap = (apex_distance - radius).abs();
+    if apex_gap <= tol.confusion && sphere_reads_through_apex(sphere, cone, [p, q], apex_gap, tol) {
         let discriminant = Discriminant::Positive { p, q, gamma: 0.0 };
         return quartic(apex_distance, discriminant, &[Component::Apex], Some(apex));
     }
@@ -851,6 +853,28 @@ pub(super) fn sphere_off_cone_axis(
     }
 }
 
+/// Whether a sphere whose surface is `gap` from a cone's apex, within
+/// `tol.confusion`, is read as passing through it. On the generator at
+/// `τ`, `m = p + q cos τ` along it from its point nearest the centre, the
+/// sphere through the apex meets it at the apex and at `2 m`; the sphere
+/// as given, at `|C| gap / m` from the apex to first order, and as far
+/// from `2 m`. The curve is the one through the apex within confusion
+/// where that stays within it on every generator: a sphere some generator
+/// runs across, `m` changing sign, leaves the apex by `√(2 |C| gap)`
+/// there, however small the gap beyond rounding (ADR 0057).
+fn sphere_reads_through_apex(
+    sphere: &Sphere,
+    cone: &Cone,
+    [p, q]: [f64; 2],
+    gap: f64,
+    tol: Tolerance,
+) -> bool {
+    let apex = cone.apex();
+    let least = p.abs() - q;
+    gap * sphere.center().distance(apex) <= tol.confusion * least
+        || offset_within_placement_rounding((sphere, cone), gap, apex, sphere.radius())
+}
+
 /// The intersection of a cone and a cylinder whose axes are neither the
 /// same line nor meet where both touch one sphere, read along the
 /// cylinder's generators. `A = (a₁·a₂)² − cos² φ` is the same on every
@@ -898,7 +922,9 @@ pub(super) fn cone_off_cylinder_axis(
     // From the apex across the axis to it: `W(t) = p + r ρ(t)`.
     let w = frame.origin() - cone.apex();
     let p = w.component_perpendicular_to(a1);
-    let apex_on_cylinder = (p.magnitude() - r).abs() <= tol.confusion;
+    let apex_gap = (p.magnitude() - r).abs();
+    let apex_on_cylinder =
+        apex_gap <= tol.confusion && apex_reads_as_on(cone, cylinder, apex_gap, r, tol);
     if leading.abs() <= tol.angular {
         if apex_on_cylinder {
             return cylinder_through_the_apex(cone, cylinder, tol);
@@ -1144,8 +1170,12 @@ pub(super) fn cones_in_general_position(
 ) -> Option<ConeConeIntersection> {
     let ruled = RuledCone::new(first);
     let other = OtherCone::new(second);
-    let first_apex_on_second = other.offset(ruled.apex).0.abs() <= tol.confusion;
-    let second_apex_on_first = ruled.offset(other.cone.apex).0.abs() <= tol.confusion;
+    let first_gap = other.offset(ruled.apex).0.abs();
+    let second_gap = ruled.offset(other.cone.apex).0.abs();
+    let first_apex_on_second =
+        first_gap <= tol.confusion && apex_reads_as_on(first, second, first_gap, 0.0, tol);
+    let second_apex_on_first =
+        second_gap <= tol.confusion && apex_reads_as_on(second, first, second_gap, 0.0, tol);
     match (first_apex_on_second, second_apex_on_first) {
         (true, true) => return sharing_a_generator(first, second, &ruled, &other, tol),
         // Read along the second cone, through the first's apex.
@@ -1367,9 +1397,11 @@ fn cones_at_infinity(
         // `d·a₂` at its greatest (`θ`) or least (`θ + π`), on the side of
         // the target: within `tol.angular` of it in `A`, a generator of
         // each cone touches the other's directions, and `A` vanishes twice
-        // there, the root running off on the same side either way.
+        // there, the root running off on the same side either way. `A` is
+        // the same at the opposite target, which the edge does not touch.
         let edge = middle + reach.copysign(along);
-        let touching = (edge * edge - other.cos_squared).abs() <= tol.angular;
+        let touching =
+            edge * target > 0.0 && (edge * edge - other.cos_squared).abs() <= tol.angular;
         let reference = || *towards.get_or_insert_with(|| reach_y.atan2(reach_x));
         match FormZeros::of(along, touching, reference) {
             FormZeros::Never => {}
@@ -2671,16 +2703,21 @@ impl Other for OtherCone {
     /// their sign: the same root, `root² − β² = −A γ`, without the
     /// cancellation. Near a generator parallel to one of the cone's, `A`
     /// nearly vanishes and the root that stays finite is the second form.
-    /// A safeguarded Newton step then reduces the second cone's residual.
+    /// `β` rounds with `|w|`, the distance from `base` to the apex, and `γ`
+    /// with `|w|²`: the first form is off by about `ε |w| / |A|`, the
+    /// second by `ε |w|² / |root + β|`, noise where the two roots nearly
+    /// merge. The second is read where it is the nearer. A safeguarded Newton step then reduces the second cone's residual.
     #[inline]
     fn along(&self, base: Point, direction: Vector, root: f64) -> f64 {
         let (leading, half_linear, _, w_along_axis) = self.coefficients(base, direction);
         let w = base - self.cone.apex;
-        let constant = w_along_axis * w_along_axis - self.cos_squared * w.square_magnitude();
-        let along = if root * half_linear <= 0.0 {
+        let square = w.square_magnitude();
+        let constant = w_along_axis * w_along_axis - self.cos_squared * square;
+        let sum = root + half_linear;
+        let along = if root * half_linear <= 0.0 || sum * sum <= leading * leading * square {
             (root - half_linear) / leading
         } else {
-            -constant / (root + half_linear)
+            -constant / sum
         };
         self.polish_along(base, direction, leading, half_linear, along)
     }
@@ -3163,9 +3200,9 @@ const SMALLEST_CROSSING_SINE: f64 = 0.01;
 const FIRST_STEP: f64 = TAU / 12.0;
 
 /// The shortest step of a march, as a share of the component's turn: a
-/// segment that short is kept whatever its error, as a twelfth of the turn
-/// split in two 24 times was.
-const SHORTEST_STEP: f64 = 1.0 / (12u64 << 24) as f64;
+/// segment that short is kept if it strays from the curve within
+/// confusion, and the fit fails otherwise (see [`CurveFamily::march`]).
+const SHORTEST_STEP: f64 = 1.0 / (12u64 << 32) as f64;
 
 /// The most a rejected step is shrunk at once: to an eighth.
 const MOST_PIECES: f64 = 8.0;
@@ -3713,7 +3750,15 @@ trait CurveFamily: Copy {
                     off = off.max(self.surface_point(1, uv(1)).distance(point));
                 }
                 let error = self.distance(component, point, parameter, (a, b), ahead);
-                (worst.max(error).max(off), worst_off.max(off))
+                // A point the closed form cannot give is as far as can be.
+                let farther = |worst: f64, by: f64| {
+                    if by.is_nan() {
+                        f64::INFINITY
+                    } else {
+                        worst.max(by)
+                    }
+                };
+                (farther(farther(worst, error), off), farther(worst_off, off))
             })
     }
 
@@ -3724,8 +3769,11 @@ trait CurveFamily: Copy {
     /// `deviation` over its error, with a margin: a kept segment is grown,
     /// a rejected one shrunk. The steps left to `b` are evened out, so the
     /// last one is not a sliver. A segment as short as [`SHORTEST_STEP`] of
-    /// the interval is kept whatever its error. Returns the deviation the
-    /// kept segments reach (see [`Self::segment_error`]).
+    /// the interval is not shortened: kept if it strays within confusion,
+    /// it fails the fit otherwise, the curve turning too sharply for its
+    /// points to tell how, as the tips of a loop a rounding wide do.
+    /// Returns the deviation the kept segments reach (see
+    /// [`Self::segment_error`]), infinite where the fit fails.
     fn march(
         &self,
         component: Self::Component,
@@ -3745,10 +3793,11 @@ trait CurveFamily: Copy {
         let mut end = self.next_end(component, orientation, (start, b), FIRST_STEP);
         loop {
             let (error, off) = self.segment_error(component, &start, &end, deviation);
-            // A point the closed form cannot give is as far as can be.
-            let error = if error.is_nan() { f64::INFINITY } else { error };
             let taken = end.parameter - start.parameter;
             let kept = error <= deviation || taken <= shortest;
+            if kept && error > deviation / SEGMENT_DEVIATION {
+                return f64::INFINITY;
+            }
             if kept {
                 reached = reached.max(off);
                 out.push(end);
@@ -3759,7 +3808,6 @@ trait CurveFamily: Copy {
             }
             if out.len() >= MOST_SAMPLES {
                 // Out of budget: the fit fails (see `MOST_SAMPLES`).
-                out.push(b);
                 return f64::INFINITY;
             }
             let scale = (STEP_MARGIN * (deviation / error).powf(1.0 / order)).clamp(
@@ -3806,7 +3854,7 @@ trait CurveFamily: Copy {
             deviation,
             &mut samples,
         );
-        if samples.len() > MOST_SAMPLES {
+        if !reached.is_finite() {
             return None;
         }
         let points: Vec<Point> = samples.iter().map(|s| s.point).collect();

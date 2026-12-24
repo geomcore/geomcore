@@ -1412,18 +1412,32 @@ fn test_an_untrimmed_plane_and_cone_placed_at_its_apex_are_judged_over_the_model
     // #526: neither operand is bounded and the cone has no reference
     // circle, so the ruling is judged over the tolerance's model extent,
     // `confusion / angular` from the apex, where it strays by 4.6 to 24
-    // confusions: the surfaces meet at the apex alone, by contract.
+    // confusions: not a tangent line. The plane passes beside the apex,
+    // and cuts the conic of a plane so tilted, far from it (#562).
     for case in &TANGENT_RULING_CASES {
         let (tol, scale, plane, cone) = tangent_ruling_case(case);
         let result = plane.intersect(&cone, tol);
-        assert!(result.curves().is_empty(), "scale {scale}");
-        assert_eq!(result.contact_points(), &[cone.apex()], "scale {scale}");
+        assert!(result.is_complete(), "scale {scale}");
+        assert!(result.contact_points().is_empty(), "scale {scale}");
+        assert!(!result.curves().is_empty(), "scale {scale}");
+        for piece in result.curves() {
+            assert!(matches!(piece.curve, Curve::Ellipse(_)), "scale {scale}");
+            for t in [0.0, 0.5, 2.0, PI] {
+                let point = piece.curve.point_at(t);
+                assert!(plane.contains(point, tol), "scale {scale}: {point:?}");
+                assert!(cone.contains(point, tol), "scale {scale}: {point:?}");
+            }
+        }
         // Patches as far-reaching are judged the same way.
         let model = tol.confusion / tol.angular;
         let square = square_around(&plane, cone.apex(), model);
         let face = cone.trimmed((0.0, TAU), (-model, model)).unwrap();
         let result = square.intersect(&face, tol);
-        assert!(result.curves().is_empty(), "scale {scale}");
-        assert_eq!(result.contact_points().len(), 1, "scale {scale}");
+        assert!(result.is_complete(), "scale {scale}");
+        assert!(result.contact_points().is_empty(), "scale {scale}");
+        for piece in result.curves() {
+            assert!(!piece.tangent, "scale {scale}");
+            assert!(!matches!(piece.curve, Curve::Line(_)), "scale {scale}");
+        }
     }
 }

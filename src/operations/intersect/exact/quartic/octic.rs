@@ -30,20 +30,24 @@
 //! tube circle meets a second torus in up to four points as well, and the
 //! same sweep reads the curve.
 //!
-//! A cylinder or a cone touches the torus along a curve only coaxially: a
-//! contact curve's normals meet both the torus's centre circle and the
-//! other surface's axis, which for a line and a circle happens along a
-//! curve only when the line is the circle's axis. That case and the
-//! circles it gives are read before. Two tori also touch along a tube
-//! circle they share, as pipe bends joined end to end do: there `F`
-//! vanishes to second order on the line `u = u₀`, and the rest of the
-//! curve is the zeros of `F / (1 − cos(u − u₀))`, again of degree two in
-//! `v`. A tube circle lying on the other surface and crossing it, as a
-//! latitude circle of a second torus, makes `F` vanish on a line too, to
-//! first order: that reading gives up, and a second torus is read along
-//! its own tube circles instead, where the circle is a branch. So is a
-//! Villarceau circle, of degree one in `tan(u / 2)` and `tan(v / 2)`: one
-//! point on each tube circle.
+//! Along a curve where a cylinder or a cone touches the torus, the normals
+//! meet both the torus's centre circle and the other surface's axis: the
+//! axis is the torus's own, or the normals all pass through one point
+//! where it meets the centre circle. The first case and the circles it
+//! gives are read before. In the second the curve is the tube circle
+//! around that point, and only a cylinder about the centre circle's
+//! tangent there, of the tube's radius, touches the torus along it, as a
+//! straight pipe does the bend it is joined to; a cone holding the circle
+//! crosses it. Two tori touch along a tube circle they share too, as pipe
+//! bends joined end to end do. There `F` vanishes to second order on the
+//! line `u = u₀`, and the rest of the curve is the zeros of
+//! `F / (1 − cos(u − u₀))`, again of degree two in `v`. A tube circle
+//! lying on the other surface and crossing it, as a latitude circle of a
+//! second torus, makes `F` vanish on a line too, to first order: that
+//! reading gives up, and a second torus is read along its own tube circles
+//! instead, where the circle is a branch. So is a Villarceau circle, of
+//! degree one in `tan(u / 2)` and `tan(v / 2)`: one point on each tube
+//! circle.
 
 use super::tube_circles::Tubes;
 use super::*;
@@ -480,9 +484,10 @@ struct Loop {
 /// second torus away from their common axis: loops read along the
 /// torus's tube circles, each a smooth piece of the curve, and the points
 /// where the surfaces touch, at a point no loop reaches or where a loop
-/// crosses itself. Two tori may also share a tube circle and touch all
-/// along it ([`shared_circle`](Self::shared_circle)), the loops then the
-/// rest of the curve.
+/// crosses itself. A second torus or a cylinder may also share a tube
+/// circle with the torus and touch it all along it
+/// ([`shared_circle`](Self::shared_circle)), the loops then the rest of
+/// the curve.
 ///
 /// A loop is evaluated at a parameter in `[0, 2π]`, its two ends the same
 /// point. The routed [`intersect`](crate::Intersect) fits each as a
@@ -522,7 +527,7 @@ pub struct OcticCurve {
     touching: Vec<Point>,
     /// The angles of those where they touch and part.
     alone: Vec<[f64; 2]>,
-    /// The angle of the tube circle a second torus shares, the two
+    /// The angle of the tube circle the other surface shares, the two
     /// touching along it; the loops are the rest of the curve.
     shared: Option<f64>,
     /// Those where the curve crosses itself.
@@ -567,9 +572,10 @@ impl OcticCurve {
         &self.touching
     }
 
-    /// The tube circle a second torus shares with the torus, touching it
-    /// all along it, as pipe bends joined end to end do: the curve splits
-    /// into that circle, twice over, and the loops.
+    /// The tube circle a second torus or a cylinder shares with the torus,
+    /// touching it all along it, as pipe bends joined end to end or a bend
+    /// and a straight pipe do: the curve splits into that circle, twice
+    /// over, and the loops.
     pub fn shared_circle(&self) -> Option<Circle> {
         let tubes = Tubes::new(&self.torus);
         self.shared.map(|at| {
@@ -803,12 +809,9 @@ fn torus_against(torus: &Torus, mut surface: OtherSurface, tol: Tolerance) -> Op
         }
     }
     let within = surface.within(&tubes, tol.confusion);
-    let shared = match &surface {
-        OtherSurface::Torus(other) => shared_tube_circle(&tubes, &Tubes::new(other), tol),
-        _ => None,
-    };
+    let shared = shared_tube_circle(&tubes, &surface, tol);
     let (equation, touching) = match shared {
-        // The tori touch all along the shared circle, so no move is read
+        // The surfaces touch all along the shared circle, so no move is read
         // from it; the rest of the curve comes within confusion of
         // touching where the quotient is stationary and within the bound
         // it has across from the circle, where `1 − cos(u − u₀)` is two.
@@ -852,10 +855,10 @@ fn torus_against(torus: &Torus, mut surface: OtherSurface, tol: Tolerance) -> Op
         .collect();
     let mut curve = sweep(torus, &tubes, surface, equation, &classified, &turns, alone)?;
     if let Some(at) = shared {
-        // The tori touch all along the shared circle: a point of the rest
+        // The surfaces touch all along the shared circle: a point of the rest
         // of the curve on it says nothing more.
         curve.shared = shared;
-        // Where a loop meets the circle the tori touch, the normals'
+        // Where a loop meets the circle the surfaces touch, the normals'
         // cross product vanishes: its tangent is stepped, as through a
         // crossing.
         for lap in &mut curve.loops {
@@ -879,57 +882,59 @@ fn torus_against(torus: &Torus, mut surface: OtherSurface, tol: Tolerance) -> Op
     )
 }
 
-/// The angle `u₀` of the first torus's tube circle the second torus also
-/// holds as a tube circle, the tori touching all along it: equal minor
-/// radii and centre circles touching at its centre. `None` where they
-/// share none.
+/// The angle `u₀` of the torus's tube circle `surface` also holds and
+/// touches the torus all along: a second torus of the same minor radius
+/// whose centre circle touches the first's at the circle's centre, or a
+/// cylinder of that radius whose axis does. `None` where they share none.
 ///
-/// The circle's centre is on the first centre circle, at an angle whose
-/// direction `e(u₀)` is across both `(C₁ − C₂) × a₁` (the second centre
-/// circle's plane holds the first's tangent) and `a₂ × a₁`; each gives
-/// two candidates, checked by points of the circle on the second torus
-/// with the same normal.
-fn shared_tube_circle(tubes: &Tubes, other: &Tubes, tol: Tolerance) -> Option<f64> {
-    if (tubes.minor - other.minor).abs() > tol.confusion {
-        return None;
-    }
-    // Read with the first torus centred at the origin: from points placed
-    // far from it, the normals would carry the rounding of their
-    // coordinates, far beyond the angular tolerance (ADR 0051).
-    let (tubes, other) = (
-        &Tubes {
-            origin: Point::ORIGIN,
-            ..*tubes
-        },
-        &Tubes {
-            origin: Point::ORIGIN + (other.origin - tubes.origin),
-            ..*other
-        },
-    );
-    let candidates = [
-        (tubes.origin - other.origin).cross(tubes.axis),
-        other.axis.cross(tubes.axis),
-    ];
-    candidates
+/// The circle's centre is on the centre circle, at an angle whose
+/// direction `e(u₀)` is across the other's direction there: a cylinder's
+/// axis, or for a second torus both `(C₁ − C₂) × a₁` (the second centre
+/// circle's plane holds the first's tangent) and `a₂ × a₁`. Each gives two
+/// candidates, checked by points of the circle on the surface with the
+/// same normal.
+fn shared_tube_circle(tubes: &Tubes, surface: &OtherSurface, tol: Tolerance) -> Option<f64> {
+    let same_radius = |radius: f64| (tubes.minor - radius).abs() <= tol.confusion;
+    let across = match surface {
+        OtherSurface::Torus(other) if same_radius(other.minor_radius()) => [
+            Some((tubes.origin - other.center()).cross(tubes.axis)),
+            Some(other.frame().z_direction().cross(tubes.axis)),
+        ],
+        OtherSurface::Cylinder(cylinder) if same_radius(cylinder.radius()) => {
+            [Some(cylinder.frame().z_direction().vector()), None]
+        }
+        _ => return None,
+    };
+    // Read with the torus centred at the origin: from points placed far
+    // from it, the normals would carry the rounding of their coordinates,
+    // far beyond the angular tolerance (ADR 0051).
+    let (tubes, surface) = &centred(tubes, surface);
+    across
         .into_iter()
+        .flatten()
         .filter_map(|across| {
             let (x, y) = (across.dot(tubes.x), across.dot(tubes.y));
             (x.hypot(y) > tol.confusion).then(|| x.atan2(-y))
         })
         .flat_map(|angle| [angle, angle + PI])
-        .find(|&u| holds_tube_circle(tubes, other, u, tol))
+        .find(|&u| touches_along_tube_circle(tubes, surface, u, tol))
 }
 
-/// Whether `other` holds the tube circle of `tubes` at `u` and touches it
-/// along it: sixteen of its points within confusion of `other`, the
+/// Whether `surface` holds the tube circle of `tubes` at `u` and touches
+/// it along it: sixteen of its points within confusion of `surface`, the
 /// normals there the same up to sign.
-fn holds_tube_circle(tubes: &Tubes, other: &Tubes, u: f64, tol: Tolerance) -> bool {
+fn touches_along_tube_circle(
+    tubes: &Tubes,
+    surface: &OtherSurface,
+    u: f64,
+    tol: Tolerance,
+) -> bool {
     let (sin_u, cos_u) = u.sin_cos();
     let radial = tubes.radial(sin_u, cos_u);
     (0..16).all(|k| {
         let (sin_v, cos_v) = (k as f64 * TAU / 16.0).sin_cos();
         let point = tubes.point_on(radial, cos_v, sin_v);
-        let (gap, normal) = other.offset(point);
+        let (gap, normal) = surface.offset(point);
         let own = radial * cos_v + tubes.axis * sin_v;
         gap.abs() <= tol.confusion
             && Direction::from_unit_vector(own)

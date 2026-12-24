@@ -283,15 +283,7 @@ fn test_a_cylinder_touching_both_equators_within_rounding_crosses_itself_at_both
 }
 
 #[test]
-fn test_a_cylinder_holding_a_tube_circle_or_a_horn_torus_is_not_read_in_closed_form() {
-    // Along the centre circle's tangent at (4, 0, 0), of the tube's radius:
-    // it holds the tube circle there, which the curve splits off.
-    let torus = torus();
-    let holding = Cylinder::new(Point::new(4.0, 0.0, 0.0), Vector::Y, 1.0).unwrap();
-    assert_eq!(
-        torus.intersect_exact(&holding, TOL),
-        TorusCylinderIntersection::NotAnalytic
-    );
+fn test_a_horn_torus_and_a_cylinder_are_not_read_in_closed_form() {
     let horn = Torus::new(Point::ORIGIN, Vector::Z, 1.0, 1.0).unwrap();
     let pipe = Cylinder::new(Point::new(1.0, 0.0, 0.0), Vector::Z, 0.3).unwrap();
     assert_eq!(

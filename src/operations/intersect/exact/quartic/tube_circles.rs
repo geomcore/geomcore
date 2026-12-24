@@ -35,6 +35,7 @@
 
 use super::*;
 use crate::Direction;
+use crate::operations::intersect::exact::surface_surface::CrossingCircles;
 use crate::{Circle, Frame, Plane, Torus, TorusPlaneIntersection, TorusSphereIntersection};
 
 /// A torus's frame and radii, read as its tube circles: the circle at
@@ -226,14 +227,22 @@ impl SecondSurface for OtherPlane {
 }
 
 /// `α = α₀ + α₁ cos τ`, `β` and `γ = γ₀ + γ₁ cos τ` on the tube circle
-/// at `t`, `τ = t − θ`, `toward` holding `[sin θ, cos θ]`.
+/// at `t`, `τ = t − θ`, `toward` holding `[sin θ, cos θ]`. `at_ends` holds
+/// `(α, γ)` at `cos τ = 1` and `− 1`, without the cancellation of `α₀` with
+/// `α₁` and `γ₀` with `γ₁` where the other surface nearly holds that tube
+/// circle.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Coefficients {
     alpha: [f64; 2],
     beta: f64,
     gamma: [f64; 2],
+    at_ends: [(f64, f64); 2],
     toward: [f64; 2],
 }
+
+/// The `|cos τ|` beyond which [`Coefficients::on`] reads the coefficients
+/// from the tube circle at `± 1`.
+const NEAR_AN_END: f64 = 1.0 - 1e-6;
 
 impl Coefficients {
     /// `α`, `β` and `γ` at `cos τ`.
@@ -246,10 +255,42 @@ impl Coefficients {
         )
     }
 
-    /// `cos τ` from `sin t` and `cos t`.
+    /// `α`, `β` and `γ` on the tube circle at `t`, from `sin t` and
+    /// `cos t`.
     #[inline]
-    fn cos_tau(&self, sin: f64, cos: f64) -> f64 {
-        cos * self.toward[1] + sin * self.toward[0]
+    fn on(&self, sin: f64, cos: f64) -> (f64, f64, f64) {
+        let cos_tau = cos * self.toward[1] + sin * self.toward[0];
+        if cos_tau.abs() > NEAR_AN_END {
+            self.near_an_end(
+                cos_tau.signum(),
+                sin * self.toward[1] - cos * self.toward[0],
+            )
+        } else {
+            self.at(cos_tau)
+        }
+    }
+
+    /// `α`, `β` and `γ` near the tube circle at `cos τ = end`, `± 1`, from
+    /// `sin τ`: read as their values there less their rate times
+    /// `1 − |cos τ|`, which `sin τ` gives to its last digit. In a band of
+    /// tube circles too thin for `cos τ` to tell them apart, `α` and `γ`
+    /// summed from terms of the torus's size would keep few digits of
+    /// their own, and the points would jitter along the curve.
+    #[cold]
+    fn near_an_end(&self, end: f64, sin_tau: f64) -> (f64, f64, f64) {
+        let short = sin_tau * sin_tau / (1.0 + (1.0 - sin_tau * sin_tau).sqrt());
+        let (alpha, gamma) = self.at_end(end);
+        (
+            alpha - self.alpha[1] * end * short,
+            self.beta,
+            gamma - self.gamma[1] * end * short,
+        )
+    }
+
+    /// `α` and `γ` on the tube circle at `cos τ = end`, `± 1`.
+    #[inline]
+    fn at_end(&self, end: f64) -> (f64, f64) {
+        self.at_ends[usize::from(end < 0.0)]
     }
 }
 
@@ -290,13 +331,13 @@ impl CutsTubes for OtherPlane {
         let (theta, p) = tubes.angle_of(self.normal.vector());
         let (r, h) = (tubes.minor, self.normal.dot(tubes.axis));
         let (sin, cos) = theta.sin_cos();
+        let level = self.normal.dot(self.origin - tubes.origin);
+        let reach = tubes.major * p;
         Coefficients {
             alpha: [0.0, r * p],
             beta: r * h,
-            gamma: [
-                self.normal.dot(self.origin - tubes.origin),
-                -tubes.major * p,
-            ],
+            gamma: [level, -reach],
+            at_ends: [(r * p, level - reach), (-r * p, level + reach)],
             toward: [sin, cos],
         }
     }
@@ -343,14 +384,22 @@ impl CutsTubes for OtherSphere {
         let (sin, cos) = theta.sin_cos();
         let scale = minor / radius;
         let half_inverse = 0.5 / radius;
+        let height = w.dot(tubes.axis);
+        // `γ` is `(ρ² − r² − (R ± q)² − k²) / 2ρ` there: small, each term
+        // small, where the sphere nearly holds the tube circle.
+        let at_end = |across: f64| {
+            let gamma = (radius - minor) * (radius + minor) - across * across - height * height;
+            (scale * across, gamma * half_inverse)
+        };
         Coefficients {
             alpha: [scale * major, scale * q],
-            beta: scale * w.dot(tubes.axis),
+            beta: scale * height,
             gamma: [
                 (radius * radius - w.square_magnitude() - major * major - minor * minor)
                     * half_inverse,
                 -major * q / radius,
             ],
+            at_ends: [at_end(major + q), at_end(major - q)],
             toward: [sin, cos],
         }
     }
@@ -390,7 +439,7 @@ fn on_circle(
     (angle, sin, cos): (f64, f64, f64),
     root: f64,
 ) -> OnCircle {
-    let (alpha, beta, gamma) = coefficients.at(coefficients.cos_tau(sin, cos));
+    let (alpha, beta, gamma) = coefficients.on(sin, cos);
     let (along_cos, along_sin) = (alpha * gamma - beta * root, beta * gamma + alpha * root);
     let inverse = 1.0 / along_cos.hypot(along_sin);
     let (cos_v, sin_v) = (along_cos * inverse, along_sin * inverse);
@@ -402,6 +451,26 @@ fn on_circle(
         cos_v,
         sin_v,
     }
+}
+
+/// The curvature vector of the curve where two surfaces nearly touch, from
+/// the unit normal of each and its normal curvature along the curve, as
+/// [`TubeCircles::second_derivatives`] reads it: `k = κ₁ n₁ + b m`, `m` the
+/// part of `n₂` across `n₁` and `b = (κ₂ − c κ₁) / |m|²`. `1 − c²` keeps no
+/// digit of a small angle, and `m` keeps them all.
+#[cold]
+#[inline(never)]
+fn curvature_nearly_touching(
+    (first_normal, first_curvature): (Vector, f64),
+    (second_normal, second_curvature): (Vector, f64),
+) -> Vector {
+    let side = first_normal.dot(second_normal).signum();
+    let across = first_normal.cross(second_normal).cross(first_normal);
+    let sine_squared = across.dot(across);
+    // `c = ± (1 − s² / (1 + |c|))`, `|c| ≈ 1`.
+    let lacking = sine_squared / (1.0 + (1.0 - sine_squared).max(0.0).sqrt());
+    let apart = (second_curvature - side * first_curvature) + side * first_curvature * lacking;
+    first_normal * first_curvature + across * (apart / sine_squared)
 }
 
 impl<S: CutsTubes> TubeCircles<S> {
@@ -456,9 +525,14 @@ impl<S: CutsTubes> TubeCircles<S> {
             .normal_curvature(tangent, on.radial, on.cos_v, on.sin_v);
         let (cut_normal, cut_curvature) = self.cut.unit_normal_and_curvature(on.point);
         let cosine = torus_normal.dot(cut_normal);
-        let inverse = 1.0 / (1.0 - cosine * cosine);
-        let curvature = torus_normal * ((torus_curvature - cosine * cut_curvature) * inverse)
-            + cut_normal * ((cut_curvature - cosine * torus_curvature) * inverse);
+        let sine_squared = 1.0 - cosine * cosine;
+        let curvature = if sine_squared < SMALLEST_CROSSING_SINE * SMALLEST_CROSSING_SINE {
+            curvature_nearly_touching((torus_normal, torus_curvature), (cut_normal, cut_curvature))
+        } else {
+            let inverse = 1.0 / sine_squared;
+            torus_normal * ((torus_curvature - cosine * cut_curvature) * inverse)
+                + cut_normal * ((cut_curvature - cosine * torus_curvature) * inverse)
+        };
         let around = self.tubes.around(on.radial);
         let across = self.tubes.axis * on.cos_v - on.radial * on.sin_v;
         SecondDerivatives {
@@ -608,7 +682,7 @@ enum TubeCut {
 
 /// How `other`, of `coefficients`, cuts the tube circles of `torus`;
 /// `None` where two roots of `Δ` nearly meet at a point the curve all but
-/// passes through.
+/// passes through, or at a contact.
 #[inline(never)]
 fn tube_loops(
     (torus, tubes): (&Torus, &Tubes),
@@ -621,33 +695,24 @@ fn tube_loops(
         beta,
         gamma: [gamma_constant, gamma_cos],
         toward: [sin_theta, cos_theta],
+        ..
     } = coefficients;
     // How far the tube circle at `cos τ = side` reaches past the other
     // surface: `√(α² + β²) − |γ|`, and the sign of `γ` there.
     let reach = |side: f64| {
-        let gamma = gamma_constant + gamma_cos * side;
-        (
-            (alpha_constant + alpha_cos * side).hypot(beta) - gamma.abs(),
-            gamma.signum(),
-        )
+        let (alpha, gamma) = coefficients.at_end(side);
+        (alpha.hypot(beta) - gamma.abs(), gamma.signum())
     };
     // `Δ = L x² + 2 B x + K`, `x = cos τ`, and its roots, read from the end
     // `x = ± 1` nearer their middle `−B / L` (see `roots_from_end`).
     let leading = alpha_cos * alpha_cos - gamma_cos * gamma_cos;
-    let roots = |gamma_constant: f64| {
-        let half_linear = alpha_constant * alpha_cos - gamma_constant * gamma_cos;
-        let end = if half_linear * leading <= 0.0 {
-            1.0
-        } else {
-            -1.0
-        };
-        roots_from_end(
-            (alpha_constant, alpha_cos),
-            beta,
-            (gamma_constant, gamma_cos),
-            end,
-        )
+    let half_linear = alpha_constant * alpha_cos - gamma_constant * gamma_cos;
+    let end = if half_linear * leading <= 0.0 {
+        1.0
+    } else {
+        -1.0
     };
+    let roots = || roots_from_end(&coefficients, end);
     let gaps = [reach(1.0).0, reach(-1.0).0];
     let touching = if gaps.iter().all(|gap| gap.abs() > tol.confusion) {
         [false, false]
@@ -656,38 +721,43 @@ fn tube_loops(
             torus,
             tubes: *tubes,
             coefficients,
-            roots: roots(gamma_constant),
+            roots: roots().map(|(first, second)| (end + first, end + second)),
         };
         [
             graze.reads_as_touching(other, 1.0, gaps[0], tol),
             graze.reads_as_touching(other, -1.0, gaps[1], tol),
         ]
     };
-    let (mut gamma_constant, mut shift) = (gamma_constant, 0.0);
     let touching_side = match touching {
         [true, true] => return Some(TubeCut::Bitangent),
         [true, false] => Some(1.0),
         [false, true] => Some(-1.0),
         [false, false] => None,
     };
-    if let Some(side) = touching_side {
-        let (gap, sign) = reach(side);
-        shift = sign * gap;
-        gamma_constant += shift;
-    }
+    let mut shift = 0.0;
     let (lower, upper) = match touching_side {
         Some(side) => {
-            // The roots multiply to `K / L`.
-            let constant =
-                alpha_constant * alpha_constant + beta * beta - gamma_constant * gamma_constant;
-            let other = constant / (leading * side);
+            let (gap, sign) = reach(side);
+            shift = sign * gap;
+            // `Δ` vanishes at `side`, and again `s` from it, minus twice
+            // its half slope there over `L`.
+            let (alpha, gamma) = coefficients.at_end(side);
+            let from_side = -2.0 * (alpha_cos * alpha - gamma_cos * (gamma + shift)) / leading;
+            if from_side.abs() < THINNEST_BAND_TOUCHING {
+                return None;
+            }
+            let other = side + from_side;
             (side.min(other), side.max(other))
         }
         None => {
-            let Some((first, second)) = roots(gamma_constant) else {
+            let Some((first, second)) = roots() else {
                 return Some(TubeCut::Loops(0.0, Loops::Empty));
             };
-            (first.min(second), first.max(second))
+            if first.abs().max(second.abs()) <= THIN_BAND {
+                let loops = thin_band((end, [first, second]), [sin_theta, cos_theta], -leading);
+                return Some(TubeCut::Loops(0.0, loops));
+            }
+            (end + first.min(second), end + first.max(second))
         }
     };
     // `|L| (cos τ − c₁)(c₂ − cos τ)`, the second factor read from `θ + π`.
@@ -713,9 +783,95 @@ fn tube_loops(
     Some(TubeCut::Loops(shift, loops))
 }
 
+/// How far from `cos τ = ± 1` the roots of `Δ` may be and be read as the
+/// edges of a band of tube circles there, on their angles (see
+/// [`thin_band`]).
+const THIN_BAND: f64 = 1e-6;
+
+/// How near `cos τ = ± 1`, where the surfaces touch, the other root of `Δ`
+/// may be: nearer, the curve through the contact is a band of tube circles
+/// `cos τ` cannot tell apart, left to the numeric search.
+const THINNEST_BAND_TOUCHING: f64 = 1e-10;
+
+/// The loops of `Δ = L (x − x₀)(x − x₁)`, `scale = −L` positive and
+/// `x = cos τ`, with both roots near `end`, `± 1`: `xₖ = end + sₖ`, `roots`
+/// holding the `sₖ`. An edge is `φ` from the tube circle there with
+/// `|s| = 1 − cos φ = 2 sin²(φ / 2)`, read from `s` itself: `cos φ` keeps
+/// few of its digits, or none, and [`factored_loops`] would lose the band.
+///
+/// Both roots within the turn are a band on either side of that circle, an
+/// arc each; one is a band across it, the other root past the end; none,
+/// `Δ < 0` all round.
+#[cold]
+#[inline(never)]
+fn thin_band((end, roots): (f64, [f64; 2]), [sin_theta, cos_theta]: [f64; 2], scale: f64) -> Loops {
+    // The factors as `tube_loops` orders them: `cos τ − x₀` from `θ`, `x₀`
+    // the lower root, and `x₁ − cos τ` from `θ + π`.
+    let offsets = [roots[0].min(roots[1]), roots[0].max(roots[1])];
+    let reference = sin_theta.atan2(cos_theta);
+    let at_end = reference + if end > 0.0 { 0.0 } else { PI };
+    let edge =
+        |k: usize| (offsets[k] * end < 0.0).then(|| 2.0 * (0.5 * offsets[k].abs()).sqrt().asin());
+    // `sin` and `cos` of the angle `from` past the end, from factor `k`'s
+    // reference: the end itself, or across from it.
+    let from_reference = |k: usize, from: f64| {
+        let (sin, cos) = from.sin_cos();
+        if (k == 0) == (end > 0.0) {
+            [sin, cos]
+        } else {
+            [-sin, -cos]
+        }
+    };
+    let arc = |(first, from): (usize, f64), (last, to): (usize, f64)| {
+        let mut ends = [Ends::Neither; 2];
+        if first == last {
+            ends[first] = Ends::Both;
+        } else {
+            ends[first] = Ends::Start;
+            ends[last] = Ends::End;
+        }
+        Component::Between {
+            start: at_end + from,
+            end: at_end + to,
+            ends,
+            start_from_reference: from_reference(first, from),
+            end_from_reference: from_reference(last, to),
+            crosses: false,
+        }
+    };
+    let (components, count) = match [edge(0), edge(1)] {
+        [Some(first), Some(second)] => {
+            let ((near, inner), (far, outer)) = if first < second {
+                ((0, first), (1, second))
+            } else {
+                ((1, second), (0, first))
+            };
+            let components = [
+                arc((near, inner), (far, outer)),
+                arc((far, -outer), (near, -inner)),
+            ];
+            (components, 2)
+        }
+        [Some(half), None] => ([arc((0, -half), (0, half)), Component::Apex], 1),
+        [None, Some(half)] => ([arc((1, -half), (1, half)), Component::Apex], 1),
+        [None, None] => return Loops::Empty,
+    };
+    Loops::Arcs {
+        discriminant: Discriminant::TwoFactors {
+            scale,
+            cosines: [end + offsets[0], -(end + offsets[1])],
+            shift: [0.0, -1.0],
+        },
+        reference,
+        components,
+        count,
+        contact: None,
+    }
+}
+
 /// The roots of `Δ = α² + β² − γ²` in `x = cos τ`, `α = α₀ + α₁ x` and
-/// `γ = γ₀ + γ₁ x`, read as `x = end + s` from `end`, `± 1`: `None` where
-/// `Δ` has none.
+/// `γ = γ₀ + γ₁ x`, each read as `s` in `x = end + s` from `end`, `± 1`:
+/// `None` where `Δ` has none.
 ///
 /// In `s`, `Δ = L s² + 2 (α₁ α(end) − γ₁ γ(end)) s + Δ(end)`, with
 /// `L = α₁² − γ₁²`. Two roots near an end bound a band of tube circles
@@ -726,21 +882,17 @@ fn tube_loops(
 /// separates them is that fraction squared against terms of the size of
 /// the torus, below their rounding, and the band is lost. Read in `s`,
 /// each coefficient is of the size of the band, `α(end)` and `γ(end)`
-/// the circle's own reach and gap, and rounding the terms of `x`'s
-/// coefficients moves them as a hair's change of the other surface's
-/// size would.
+/// the circle's own reach and gap, each read there without cancellation
+/// (see [`Coefficients::at_end`]).
 #[inline]
-fn roots_from_end(
-    (alpha_constant, alpha_cos): (f64, f64),
-    beta: f64,
-    (gamma_constant, gamma_cos): (f64, f64),
-    end: f64,
-) -> Option<(f64, f64)> {
-    let leading = alpha_cos * alpha_cos - gamma_cos * gamma_cos;
-    let (alpha_end, gamma_end) = (
-        alpha_constant + alpha_cos * end,
-        gamma_constant + gamma_cos * end,
+fn roots_from_end(coefficients: &Coefficients, end: f64) -> Option<(f64, f64)> {
+    let (alpha_cos, beta, gamma_cos) = (
+        coefficients.alpha[1],
+        coefficients.beta,
+        coefficients.gamma[1],
     );
+    let leading = alpha_cos * alpha_cos - gamma_cos * gamma_cos;
+    let (alpha_end, gamma_end) = coefficients.at_end(end);
     let half_linear = alpha_cos * alpha_end - gamma_cos * gamma_end;
     let constant = alpha_end * alpha_end + beta * beta - gamma_end * gamma_end;
     let discriminant = half_linear * half_linear - leading * constant;
@@ -751,9 +903,9 @@ fn roots_from_end(
     // `q` vanishes only with `Δ`'s value and slope at the end: a double
     // root there.
     Some(if q == 0.0 {
-        (end, end)
+        (0.0, 0.0)
     } else {
-        (end + q / leading, end + constant / q)
+        (q / leading, constant / q)
     })
 }
 
@@ -775,6 +927,11 @@ impl Graze<'_> {
     /// crosses the other surface, or where the root of `Δ` nearest the
     /// circle is within the turn: the circles beside it cross the surface.
     /// Otherwise the surfaces stand apart there.
+    ///
+    /// A circle whose distance from `other` varies around it, by
+    /// `√(α² + β²)` either way, about as little as `gap` has no such
+    /// point: a sphere a hair from holding it touches the torus along the
+    /// whole circle or not at all (see [`holding_tube_circles`]).
     #[cold]
     #[inline(never)]
     fn reads_as_touching(
@@ -784,7 +941,9 @@ impl Graze<'_> {
         gap: f64,
         tol: Tolerance,
     ) -> bool {
-        if gap.abs() > tol.confusion {
+        let (alpha, _) = self.coefficients.at_end(side);
+        let varies = alpha.hypot(self.coefficients.beta);
+        if gap.abs() > tol.confusion || gap.abs() > 0.5 * varies {
             return false;
         }
         let nearest_root = self.roots.map(|(first, second)| {
@@ -797,7 +956,7 @@ impl Graze<'_> {
         let crossing = gap > 0.0 || nearest_root.is_some_and(|root| root.abs() < 1.0);
         let overlap = if crossing { gap.abs() } else { -gap.abs() };
         let [sin_theta, cos_theta] = self.coefficients.toward;
-        let size = self.tubes.major + self.tubes.minor + self.coefficients.gamma[0].abs();
+        let size = self.tubes.major + self.tubes.minor;
         let angle = sin_theta.atan2(cos_theta) + if side > 0.0 { 0.0 } else { PI };
         let (sin, cos) = angle.sin_cos();
         let contact = on_circle(&self.tubes, &self.coefficients, (angle, sin, cos), 0.0).point;
@@ -816,7 +975,7 @@ fn bitangent_circles(
     tubes: &Tubes,
     coefficients: &Coefficients,
     tol: Tolerance,
-) -> Option<[Circle; 2]> {
+) -> Option<CrossingCircles> {
     let [sin_theta, cos_theta] = coefficients.toward;
     let theta = sin_theta.atan2(cos_theta);
     let at = |angle: f64, root: f64| {
@@ -840,7 +999,10 @@ fn bitangent_circles(
             tubes.offset(point).0.abs() <= tol.confusion
         })
     };
-    (on_torus(&first) && on_torus(&second)).then_some([first, second])
+    (on_torus(&first) && on_torus(&second)).then_some(CrossingCircles {
+        circles: [first, second],
+        touching_points: [touching, across],
+    })
 }
 
 /// The intersection of a ring torus and a plane in no special position
@@ -862,8 +1024,8 @@ pub(in crate::operations::intersect::exact) fn torus_plane(
     let (shift, loops) = match tube_loops((torus, &tubes), plane, coefficients, tol)? {
         TubeCut::Loops(shift, loops) => (shift, loops),
         TubeCut::Bitangent => {
-            let [first, second] = bitangent_circles(&tubes, &coefficients, tol)?;
-            return Some(TorusPlaneIntersection::TwoCircles(first, second));
+            let circles = bitangent_circles(&tubes, &coefficients, tol)?;
+            return Some(TorusPlaneIntersection::CrossingCircles(circles));
         }
     };
     let plane = if shift == 0.0 {
@@ -926,8 +1088,8 @@ pub(in crate::operations::intersect::exact) fn torus_sphere(
     let (shift, loops) = match tube_loops((torus, &tubes), sphere, coefficients, tol)? {
         TubeCut::Loops(shift, loops) => (shift, loops),
         TubeCut::Bitangent => {
-            let [first, second] = bitangent_circles(&tubes, &coefficients, tol)?;
-            return Some(TorusSphereIntersection::TwoCircles(first, second));
+            let circles = bitangent_circles(&tubes, &coefficients, tol)?;
+            return Some(TorusSphereIntersection::CrossingCircles(circles));
         }
     };
     let sphere = if shift == 0.0 {
@@ -978,10 +1140,8 @@ pub(in crate::operations::intersect::exact) fn torus_sphere(
 /// is out from the core circle and they stand for the curve within
 /// confusion: the surfaces cross along them at the angle whose sine is
 /// `√(q² − R²) / ρ`, and the gap over that sine counts (see
-/// `parted_conics_read_as_given`). Otherwise the curve of the surfaces as
-/// given is a band of tube circles too thin for `Δ`'s roots, `cos τ`
-/// within the square of its width of one, to tell apart: not read in
-/// closed form.
+/// `parted_conics_read_as_given`). `None` otherwise: the curve is a thin
+/// band of tube circles, read from its edges' angles (see [`thin_band`]).
 fn holding_tube_circles(
     torus: &Torus,
     tubes: &Tubes,
@@ -1016,7 +1176,7 @@ fn holding_tube_circles(
         ));
     }
     if q <= major {
-        return Some(TorusSphereIntersection::NotAnalytic);
+        return None;
     }
     let half = (-major / q).acos();
     let (first, second) = (
@@ -1024,15 +1184,12 @@ fn holding_tube_circles(
         torus.u_iso(theta + half).ok()?,
     );
     let gap = (reach - radius).abs() + height.abs();
-    if parted_conics_read_as_given(
+    parted_conics_read_as_given(
         (torus, sphere),
         first.point_at(0.0),
         gap,
         major + minor + radius,
         tol,
-    ) {
-        Some(TorusSphereIntersection::TwoCircles(first, second))
-    } else {
-        Some(TorusSphereIntersection::NotAnalytic)
-    }
+    )
+    .then_some(TorusSphereIntersection::TwoCircles(first, second))
 }

@@ -29,3 +29,9 @@ Each configuration, a tube circle of either torus on the other as its latitude c
 - **A resultant of degree 16**, the bound the documentation gave: rejected. The equation along a tube circle is a quartic, as for a quadric, and the sweep already reads it.
 - **Divide out every shared circle**: rejected for a latitude or Villarceau circle (#348). A latitude circle leaves a factor that is not a trigonometric polynomial, and the half-angle charts of the issue's directions would divide it out only on the reading that gives up; the other torus's reading already holds it as a branch. A Villarceau circle is of degree one in both half angles and already a branch of the sweep. Only a tube circle shared by both, where the tori touch along it and no reading sees a simple branch, is divided out.
 - **Slide everywhere on a loop through a crossing**: kept as the fallback near crossings only, for the cost above.
+
+## Amendment: a cylinder shares a tube circle too (#561)
+
+A straight pipe leaving an elbow, a cylinder of the tube's radius along the tangent of the centre circle, touches the torus all along the tube circle where they join. The module took a cylinder holding a tube circle to cross the torus there, as a cone does, and left the pair to the numeric search. But across a circle the two surfaces share, they touch where their normals agree all round, and the torus's normals along a tube circle all pass through its centre: so do the cylinder's along its own circle, and a cone's do not. So the cylinder is read as the second torus is: the circle, looked for where the cylinder's axis comes nearest the centre circle, is divided out of `F` and comes back as `OcticCurve::shared_circle`, and the quotient is swept for the rest. The divided terms are read with the torus centred at the origin.
+
+The radii may differ by up to confusion, as for two tori: the circle then stands for a contact all along it, within confusion of both surfaces.
