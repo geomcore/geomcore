@@ -21,7 +21,7 @@ use crate::geometry::curves::{
     Circle, Circle2D, Curve, Line, Line2D, ParametricCurve, PointExtrema,
 };
 use crate::geometry::surfaces::ParametricSurface;
-use crate::math::parameter_range::{in_range, nearest_end};
+use crate::math::parameter_range::in_range;
 use crate::operations::intersect::exact::near_section::{BandCurve, BandSurface, read_stretches};
 use crate::operations::intersect::results::{
     CurveCurveHitList, CurveCurveOverlapList, CurveSurfaceOverlapList,
@@ -512,10 +512,8 @@ fn hit(parameter: f64, point: Point, multiplicity: u32) -> ConicSurfaceHit {
 
 /// The curve meets the surface at `hits`: those outside the curve's
 /// `range` dropped, the kept ones carrying their representative in it and
-/// their parameters on the surface, recovered from the point. Where a
-/// dropped one leaves an end of the range within confusion of the surface
-/// and no hit there, the curve touches it at that end, and `read_range` reads the range
-/// by its stretches (ADR 0061).
+/// their parameters on the surface, recovered from the point. A curve
+/// without a range keeps them all.
 #[inline]
 fn curve_surface_hits(
     hits: impl IntoIterator<Item = ConicSurfaceHit>,
@@ -525,44 +523,48 @@ fn curve_surface_hits(
     tol: Tolerance,
     read_range: impl FnOnce((f64, f64)) -> CurveSurfaceIntersection,
 ) -> CurveSurfaceIntersection {
-    let mut touching = InlineList::<f64, 4>::new();
-    let hits = hits.into_iter().filter_map(|hit| {
-        let kept = curve_surface_hit(hit, curve, surface, range, tol);
-        if kept.is_none()
-            && let Some(range) = range
-            && let Some(end) = touching_end(hit.parameter, curve, surface, range, tol)
-        {
-            touching.push(end);
-        }
-        kept
-    });
-    let found = CurveSurfaceIntersection::exact(hits, CurveSurfaceOverlapList::new());
-    match range {
-        Some(range)
-            if touching
-                .iter()
-                .any(|&end| found.hits().iter().all(|hit| hit.curve_parameter != end)) =>
-        {
-            read_range(range)
-        }
-        _ => found,
+    let kept = |hit| curve_surface_hit(hit, curve, surface, range, tol);
+    let Some(range) = range else {
+        // Its own return: the result is built in place, not copied out.
+        return CurveSurfaceIntersection::exact(
+            hits.into_iter().filter_map(kept),
+            CurveSurfaceOverlapList::new(),
+        );
+    };
+    let mut dropped = false;
+    let found = CurveSurfaceIntersection::exact(
+        hits.into_iter().filter_map(|hit| {
+            let kept = kept(hit);
+            dropped |= kept.is_none();
+            kept
+        }),
+        CurveSurfaceOverlapList::new(),
+    );
+    if dropped && touches_at_an_end(&found, curve, surface, range, tol) {
+        return read_range(range);
     }
+    found
 }
 
-/// The end of `range` nearest a crossing at `parameter`, past it, when it
-/// lies within confusion of the surface: at a small angle the curve stays
-/// by the surface well past the confusion along it, so an edge that ends
-/// on a face, its vertex rounded, crosses the face beyond its end.
-#[inline]
-fn touching_end(
-    parameter: f64,
+/// Whether an end of `range` lies within confusion of the surface with no
+/// hit of `found` there: at a small angle the curve stays by the surface
+/// well past the confusion along it, so an edge that ends on a face, its
+/// vertex rounded, crosses the face beyond its end. The curve touches the
+/// surface at that end, and its stretches over the range say where
+/// (ADR 0061). Out of line: only a curve that lost a hit to its range is
+/// read here.
+#[inline(never)]
+fn touches_at_an_end(
+    found: &CurveSurfaceIntersection,
     curve: &impl ParametricCurve,
     surface: &impl BandSurface,
     range: (f64, f64),
     tol: Tolerance,
-) -> Option<f64> {
-    let end = nearest_end(parameter, range, curve.period());
-    (surface.signed_distance(curve.point_at(end)).abs() <= tol.confusion).then_some(end)
+) -> bool {
+    [range.0, range.1].into_iter().any(|end| {
+        surface.signed_distance(curve.point_at(end)).abs() <= tol.confusion
+            && found.hits().iter().all(|hit| hit.curve_parameter != end)
+    })
 }
 
 /// The range when a contact among `hits`, `(parameter, multiplicity)`,

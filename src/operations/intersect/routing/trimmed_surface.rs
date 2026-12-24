@@ -35,9 +35,11 @@ use crate::{
 };
 use plane_cone::plane_cone_over_patches;
 use shared_boundary::{Shared, shared, shared_by_turned_rectangles};
+use touching_border::add_touching_borders;
 
 mod plane_cone;
 mod shared_boundary;
+mod touching_border;
 
 /// How much the march's box grows past the trimmed sides' box, as a
 /// fraction of its diagonal: a branch is traced a little past the ranges,
@@ -107,6 +109,9 @@ pub(super) fn route_restricted<A: SurfaceOperand, B: SurfaceOperand>(
                 .flatten()
                 .all(|side| side.holds_point(point, tol))
         });
+        if !*coincident {
+            add_touching_borders(curves, [a, b], sides, within, tol);
+        }
         if let [Some(one), Some(other)] = sides
             && *coincident
         {

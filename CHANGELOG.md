@@ -109,6 +109,12 @@ the Python distribution are versioned in lockstep.
   too (#597).
 - A point a rounding before the start of a piece of a closed curve was
   read as outside it (#597).
+- Two faces that share an edge at a small angle, or join smoothly, could
+  come back apart, and the answer said it was complete. With coordinates
+  rounded to 7 decimals this lost the edge of a cylinder and the
+  hemisphere or fillet torus that continues it every time, of a fillet
+  and its plane half the time, and of two plane faces at 5 degrees three
+  times in four. The shared edge is now given, marked tangent (#598).
 
 ## [0.56.0] - 2026-12-24
 

@@ -26,4 +26,16 @@ The result keeps the curve of the bases and says which piece of it lies on both 
 
 ## Amendment: a curve touching a face at its edge (#570)
 
-A curve that reached a trimmed surface only at an edge of its rectangle met it when it crossed the basis there, and did not when it lay on the basis: the clipping dropped what was shorter than confusion. The same contact was reported or not by the angle of the curve. It is now a hit of multiplicity 1, where the curve's stretch on the basis touches the rectangle, as two trimmed curves that touch at an end already report. Two trimmed surfaces are unchanged: a face sharing an edge or a corner with another is reported by its own rule (#406).
+A curve that reached a trimmed surface only at an edge of its rectangle met it when it crossed the basis there, and did not when it lay on the basis: the clipping dropped what was shorter than confusion. The same contact was reported or not by the angle of the curve. It is now a hit of multiplicity 1, where the curve's stretch on the basis touches the rectangle, as two trimmed curves that touch at an end already report. Two trimmed surfaces are unchanged: a face sharing an edge or a corner with another is reported by its own rule (#406, and #598 below).
+
+## Amendment: two faces that share an edge touch along it (#598)
+
+Clipping the curves of the bases assumes that where two faces meet, their bases cross. Two bases within confusion of each other along an edge cross beside it: by the confusion over the sine of their angle, or, tangent and entering each other by a depth `d`, by about `sqrt(2 R d)`, a millimetre on a part a metre across. That crossing can lie off either face, and the edge they share was lost, exact and complete. With frames rounded to 7 decimals, out of 160 results each: two plane faces at 5 degrees lost it in 122 and at 0.1 degree in all; a cylinder wall with the hemisphere or the torus that continues it, in all; a fillet with its plane, in 88. At 90 degrees none.
+
+After the clipping, each side of each face's rectangle is read against the other surface. A side whose ends and middle all stand within 64 confusions of it is intersected with it (a curve and a surface, ADR 0061, so its stretches within confusion are exact), each stretch is clipped to the other face as any curve is, and what is left is a curve of the result: the side's own exact curve, `tangent` since the faces touch along it and do not cross it, as for two faces of one surface (#406), its `deviation` how far the other surface lies from it. On a surface with no closed form the side is taken whole when 17 samples of it lie within confusion, and not otherwise.
+
+**One contact is reported once.** A side along which a curve already found runs adds nothing: the surfaces stay within confusion of each other from points of the side to the nearest points of that curve, read halfway between. So a crossing the solver gave inside both faces is kept, more precise than the side. The other way round, a curve found that only runs beside a longer shared side is the same contact, and gives way to it.
+
+Rejected: moving the solver's dropped curve onto the edge, as the curve may weave on and off both faces along one edge; and merging the two crossings of nearly tangent bases into one tangent curve in every solver, which would lose the crossings of untrimmed surfaces that the solvers resolve, and leave plane faces at a small angle unsolved.
+
+Not covered: a side on a surface with no closed form that lies on the other face over only part of its length, and a corner alone.

@@ -305,28 +305,23 @@ impl<S: ParametricSurface> TrimmedSurface<S> {
     /// The closest point to `point` on the boundary: the nearest of those
     /// on its four sides.
     fn closest_on_boundary(&self, point: Point, tol: Tolerance) -> SurfaceProjection {
-        let ((u0, u1), (v0, v1)) = (self.u_range, self.v_range);
-        [
-            Side::along_u(v0, self.u_range),
-            Side::along_u(v1, self.u_range),
-            Side::along_v(u0, self.v_range),
-            Side::along_v(u1, self.v_range),
-        ]
-        .into_iter()
-        .map(|side| side.closest(&self.basis, point, tol))
-        .min_by(|a, b| a.distance.total_cmp(&b.distance))
-        .expect("a rectangle has four sides")
+        self.restriction()
+            .sides()
+            .into_iter()
+            .map(|side| side.closest(&self.basis, point, tol))
+            .min_by(|a, b| a.distance.total_cmp(&b.distance))
+            .expect("a rectangle has four sides")
     }
 }
 
 /// A side of a parameter rectangle: one parameter fixed, the other running
 /// over a range.
 #[derive(Clone, Copy)]
-struct Side {
-    fixed: f64,
-    running: (f64, f64),
+pub(crate) struct Side {
+    pub(crate) fixed: f64,
+    pub(crate) running: (f64, f64),
     /// Whether the running parameter is `u`.
-    along_u: bool,
+    pub(crate) along_u: bool,
 }
 
 impl Side {
@@ -347,7 +342,7 @@ impl Side {
     }
 
     /// The surface parameters at `s` along the side.
-    fn at(&self, s: f64) -> (f64, f64) {
+    pub(crate) fn at(&self, s: f64) -> (f64, f64) {
         if self.along_u {
             (s, self.fixed)
         } else {
@@ -378,15 +373,25 @@ impl Side {
         }
     }
 
-    /// The side's exact curve on `basis`, in the running parameter.
-    fn curve<S: ParametricSurface>(&self, basis: &S, tol: Tolerance) -> Option<TrimmedCurve> {
+    /// The line in the surface's parameters holding the side, in the
+    /// running parameter.
+    pub(crate) fn uv_line(&self) -> Line2D {
         let (origin, direction) = if self.along_u {
             (Point2D::new(0.0, self.fixed), Vector2D::X)
         } else {
             (Point2D::new(self.fixed, 0.0), Vector2D::Y)
         };
-        let line = Line2D::new(origin, direction).ok()?;
-        let curve = basis.uv_curve_to_3d(&line.into(), tol).ok()?;
+        Line2D::new(origin, direction).expect("a unit direction")
+    }
+
+    /// The side's exact curve on `basis`, in the running parameter: `None`
+    /// where it collapses to a point or has no exact form.
+    pub(crate) fn curve<S: ParametricSurface + ?Sized>(
+        &self,
+        basis: &S,
+        tol: Tolerance,
+    ) -> Option<TrimmedCurve> {
+        let curve = basis.uv_curve_to_3d(&self.uv_line().into(), tol).ok()?;
         TrimmedCurve::new(curve, self.running.0, self.running.1).ok()
     }
 
@@ -764,6 +769,17 @@ pub(crate) struct Restriction<'s> {
 }
 
 impl Restriction<'_> {
+    /// The four sides of the ranges' rectangle.
+    pub(crate) fn sides(&self) -> [Side; 4] {
+        let ((u0, u1), (v0, v1)) = (self.u_range, self.v_range);
+        [
+            Side::along_u(v0, self.u_range),
+            Side::along_u(v1, self.u_range),
+            Side::along_v(u0, self.v_range),
+            Side::along_v(u1, self.v_range),
+        ]
+    }
+
     /// The representative of `(u, v)`, a point of the basis, in the
     /// ranges: each parameter as [`in_range`] keeps it, a periodic one
     /// shifted by whole periods and one within `tol.confusion` in space
