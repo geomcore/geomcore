@@ -9,6 +9,39 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+### Changed
+
+- A curve that touches a trimmed surface only at its edge, without lying in
+  the surface's plane, now meets it there: one hit of multiplicity 1, as
+  two trimmed curves already gave (#570).
+- `SurfaceProjection.signed_distance` in Python reads the side with the
+  tolerance the point was projected with, not the default one (#569).
+
+### Fixed
+
+- Two surfaces of revolution whose axes miss each other by less than the
+  tolerance were read as coaxial. Where they nearly touch along a circle,
+  the circle came back, exact and complete, while the true loop is up to a
+  millimetre high on parts a metre across. The loop is now given, in closed
+  form, down to a miss of a few roundings (#571). This covers a sphere
+  with a cylinder or a cone, and a torus with a plane, a sphere, a
+  cylinder, a cone or a second torus.
+- The loops of a torus against a cylinder, a cone or a second torus are
+  more precise where they turn back, and thin ones no longer go to the
+  numeric search.
+- A line and a circle, or two circles, tilted just out of one plane lost
+  hits within tolerance, and the answer said it was complete (#566).
+- The numeric search between surfaces takes its first step from their own
+  curvature and size. A plane touching a cylinder of radius above 4,000 as
+  a B-spline lost the tangent line, and so did short cuts across a narrow
+  patch (#567).
+- A contact at the seam of a closed curve or surface came back twice
+  (#568).
+- Surfaces answer some queries as curves do (#569): a surface trimmed to a
+  whole turn is closed; its continuity is that of the part it keeps;
+  projecting a point that is not a number onto a B-spline surface gives an
+  undefined projection; a point on the seam has the parameter 0, not 2π.
+
 ## [0.56.0] - 2026-12-24
 
 ### Added
