@@ -6,6 +6,7 @@
 mod exact;
 pub(crate) mod implicit;
 pub(crate) mod numeric;
+pub(crate) mod one_contact;
 mod results;
 pub(crate) mod routing;
 pub use exact::IntersectExact;

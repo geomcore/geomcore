@@ -140,6 +140,8 @@ src/
 │   │   │                    tracer's step loop (tracer.rs), the seeding policy (seeding.rs,
 │   │   │                    with the seeds on closed loops of level_extrema.rs)
 │   │   │                    and the coincidence check (coincidence.rs) (ADR 0025)
+│   │   ├── one_contact.rs   whether two hits are one contact, and the merge of those
+│   │   │                    that are, for the searches and the closed forms (ADR 0034)
 │   │   └── results/         the results Intersect returns, their regions (regions.rs),
 │   │                        Completeness, InlineOrHeapList
 │   ├── offset/          Offset2D: the offset of a 2D curve, exact for lines and

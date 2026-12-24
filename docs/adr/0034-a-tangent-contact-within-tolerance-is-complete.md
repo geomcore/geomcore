@@ -45,3 +45,9 @@ If the band edges might hold contacts, the ordinary search takes over.
 The subdivision search must also settle every
 pair of pieces, including any crossings away from the overlap. A stretch
 inferred from samples alone still leaves the result incomplete.
+
+## Amendment: one merge, across the seam too (#568)
+
+The curve–curve and curve–surface searches each had their own copy of the merge, and neither looked across the seam of a closed curve: a contact there came back once from either side. `one_contact.rs` now holds the test and the merge, and compares the last hit with the first on a closed curve. The shapes are read between two hits the shorter way round, on a curve closed without a period too. This is the small shared step ADR 0019 allows; the searches keep their own refinement and order.
+
+A hit's parameters are held to the bounds in the same place in both searches, for the surface as for the curve: within confusion past an end it is the end, past the seam of a closed shape it is brought round, and further out it is no hit.

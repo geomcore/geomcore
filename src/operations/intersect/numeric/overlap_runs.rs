@@ -26,6 +26,7 @@ use crate::operations::intersect::{
     Completeness, CurveCurveHit, CurveCurveOverlap, CurveCurveRegion, CurveSurfaceHit,
     CurveSurfaceOverlap, CurveSurfaceRegion, IncompleteReason,
 };
+use crate::operations::search_domain::curve_domain;
 use crate::{BoundingBox, Point, Tolerance, Vector};
 
 /// Intervals each stretch is cut into to check that the curve lies on the
@@ -471,7 +472,7 @@ impl<A: ParametricCurve, B: ParametricCurve> Follower<'_, A, B> {
         Some(CurveCurveHit {
             first_parameter: t,
             point: self.first.point_at(t),
-            second_parameter: s,
+            second_parameter: curve_domain(self.second).wrap_period(s),
             multiplicity: grazing_multiplicity(self.first, t, self.second, s, self.tol),
         })
     }

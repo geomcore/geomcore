@@ -716,3 +716,28 @@ fn test_one_crossing_on_both_sides_of_a_seam_is_one_hit() {
     let distinct = distinct_contacts(&circle, &line, hits.clone(), tol);
     assert_eq!(distinct, hits[..2].to_vec());
 }
+
+#[test]
+fn test_one_contact_is_one_hit_wherever_the_seam_lies() {
+    // A segment touching the unit circle at the angle 1e-4: at the seam of
+    // the first circle, inside one contact, and a radian from the second's.
+    let tol = Tolerance::DEFAULT;
+    let angle = 1e-4_f64;
+    let (touch, along) = (
+        Point::new(angle.cos(), angle.sin(), 0.0),
+        Vector::new(-angle.sin(), angle.cos(), 0.0),
+    );
+    let ends = vec![touch - along, touch + along];
+    let segment = crate::BSplineCurve::new(1, ends, vec![0.0, 1.0], vec![2, 2], false).unwrap();
+    for turn in [0.0_f64, 1.0] {
+        let start = Vector::new(turn.cos(), turn.sin(), 0.0);
+        let frame = crate::Frame::new(Point::ORIGIN, Vector::Z, start).unwrap();
+        let circle = crate::Circle::from_frame(frame, 1.0).unwrap();
+        for result in [
+            crate::Intersect::intersect(&circle, &segment, tol),
+            crate::Intersect::intersect(&segment, &circle, tol),
+        ] {
+            assert_eq!(result.hits().len(), 1, "seam at {turn}: {result:?}");
+        }
+    }
+}
