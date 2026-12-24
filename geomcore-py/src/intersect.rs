@@ -14,10 +14,10 @@ use crate::results::{
 use crate::surfaces::PyTrimmedSurface;
 use geomcore::prelude::*;
 use geomcore::{
-    Curve2D, CurveCurveExtrema2D, CurveCurveIntersection, CurveCurveIntersection2D,
-    CurveSurfaceExtrema, CurveSurfaceIntersection, Surface, SurfaceSurfaceExtrema,
-    SurfaceSurfaceIntersection, Tolerance, TrimmedCurve2D, TrimmedSurface, curve_curve_extrema,
-    curve_surface_extrema, surface_surface_extrema,
+    Curve2D, CurveCurveExtrema, CurveCurveExtrema2D, CurveCurveIntersection,
+    CurveCurveIntersection2D, CurveSurfaceExtrema, CurveSurfaceIntersection, Surface,
+    SurfaceSurfaceExtrema, SurfaceSurfaceIntersection, Tolerance, TrimmedCurve2D, TrimmedSurface,
+    curve_curve_extrema, curve_surface_extrema, surface_surface_extrema,
 };
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
@@ -205,7 +205,7 @@ pub(crate) fn extrema(
     }
     let object = match (&a, &b) {
         (Operand::Curve(a), Operand::Curve(b)) => PyCurveCurveExtrema {
-            result: py.detach(|| curve_curve_extrema(a, b, tol)),
+            result: py.detach(|| curve_curve_extrema_3d(a, b, tol)),
             first,
             second,
         }
@@ -270,6 +270,16 @@ pub(crate) fn extrema_2d(
     extrema(first, second, tol)
 }
 
+/// The extrema of two 3D curves passed from Python.
+fn curve_curve_extrema_3d(a: &CurveArg, b: &CurveArg, tol: Tolerance) -> CurveCurveExtrema {
+    match (a, b) {
+        (CurveArg::Whole(a), CurveArg::Whole(b)) => curve_curve_extrema(a, b, tol),
+        (CurveArg::Whole(a), CurveArg::Trimmed(b)) => curve_curve_extrema(a, b, tol),
+        (CurveArg::Trimmed(a), CurveArg::Whole(b)) => curve_curve_extrema(a, b, tol),
+        (CurveArg::Trimmed(a), CurveArg::Trimmed(b)) => curve_curve_extrema(a, b, tol),
+    }
+}
+
 /// The extrema of two 2D curves passed from Python.
 fn curve_curve_extrema_2d(a: &CurveArg2D, b: &CurveArg2D, tol: Tolerance) -> CurveCurveExtrema2D {
     match (a, b) {
@@ -286,9 +296,12 @@ fn routed_curve_surface_extrema(
     surface: &SurfaceArg<'_>,
     tol: Tolerance,
 ) -> CurveSurfaceExtrema {
-    match surface {
-        SurfaceArg::Whole(surface) => curve_surface_extrema(curve, *surface, tol),
-        SurfaceArg::Trimmed(face) => curve_surface_extrema(curve, *face, tol),
+    use SurfaceArg::{Trimmed, Whole};
+    match (curve, surface) {
+        (CurveArg::Whole(c), Whole(s)) => curve_surface_extrema(c, *s, tol),
+        (CurveArg::Whole(c), Trimmed(s)) => curve_surface_extrema(c, *s, tol),
+        (CurveArg::Trimmed(c), Whole(s)) => curve_surface_extrema(c, *s, tol),
+        (CurveArg::Trimmed(c), Trimmed(s)) => curve_surface_extrema(c, *s, tol),
     }
 }
 

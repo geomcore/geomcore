@@ -178,23 +178,6 @@ pub(crate) trait SpanSource {
     fn not_reached(reached: f64) -> Self::Error;
 }
 
-/// Each knot of a spline of `degree` strictly between `first` and `last`,
-/// with the spline's continuity there.
-pub(crate) fn knots_between(
-    degree: usize,
-    knots: &[f64],
-    multiplicities: &[u32],
-    first: f64,
-    last: f64,
-) -> Vec<(f64, u32)> {
-    knots
-        .iter()
-        .zip(multiplicities)
-        .filter(|&(&knot, _)| knot > first && knot < last)
-        .map(|(&knot, &multiplicity)| (knot, (degree as u32).saturating_sub(multiplicity)))
-        .collect()
-}
-
 /// The spans from the UV curve's knots, each sampled and split until
 /// within `budget / SAMPLING_MARGIN`, and their largest sampled deviation;
 /// refused past `span_limit` spans.

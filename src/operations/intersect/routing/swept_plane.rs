@@ -234,15 +234,17 @@ fn meridian_cut(
     Some(SurfaceSurfaceIntersection::exact(curves, Vec::new(), false))
 }
 
-/// Whether `curve` lies on `other`, judged on samples over its bounds, or
-/// over `[-1, 1]` clipped to them for an unbounded curve.
+/// Whether `curve` lies on `other`: judged on samples over its bounds, or
+/// for an unbounded curve (a line, a parabola, a hyperbola) by the closed
+/// form of the pair, which overlaps over the whole of it. Samples of some
+/// stretch would take the two generators of a nearly flat cone, which part
+/// slowly, for one line.
 fn lies_on(curve: &Curve, other: &Curve, tol: Tolerance) -> bool {
     let (first, last) = curve.bounds();
-    let (first, last) = if first.is_finite() && last.is_finite() {
-        (first, last)
-    } else {
-        (first.max(-1.0), last.min(1.0))
-    };
+    if !(first.is_finite() && last.is_finite()) {
+        let shared = curve.intersect(other, tol);
+        return (shared.overlaps().iter()).any(|overlap| overlap.first_range == (first, last));
+    }
     (0..MERIDIAN_SAMPLES).all(|index| {
         let parameter = first + (last - first) * index as f64 / (MERIDIAN_SAMPLES - 1) as f64;
         other.contains(curve.point_at(parameter), tol)

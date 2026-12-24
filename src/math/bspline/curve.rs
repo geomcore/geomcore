@@ -492,11 +492,19 @@ impl KnotVector {
         right: &mut [f64; N],
     ) -> usize {
         let (first, last) = self.bounds();
-        let mut u = in_period(u, first, last);
-        if u >= last {
-            u = first;
-        }
         let block = &self.flat[..self.pole_count];
+        let wrapped = in_period(u, first, last);
+        // A knot a whole period away comes back with the rounding of the
+        // shift, on either side of the knot.
+        let rounding = shift_rounding(u, wrapped);
+        let mut u = if wrapped >= last - rounding {
+            first
+        } else if rounding > 0.0 {
+            let on_knot = |knot: &&f64| (**knot - wrapped).abs() <= rounding;
+            block.iter().find(on_knot).copied().unwrap_or(wrapped)
+        } else {
+            wrapped
+        };
         let local = match side {
             Side::Above => block.partition_point(|&k| k <= u),
             Side::Below if u == first => {
@@ -1752,10 +1760,15 @@ fn scan_span_sized<const N: usize, G: TierPoint>(
             .sum::<f64>()
             .sqrt()
     };
+    // Next to an end `G` has the sign of its first coefficient from there
+    // that is not rounding; with none the distance is constant. At a knot
+    // where the distance is stationary the end coefficient alone is
+    // rounding on both sides, at a maximum as at a minimum.
+    let settled = |c: &&f64| c.abs() > tiny;
     SpanEnds {
         distance: [end_distance(0), end_distance(p)],
-        start_rising: g[0] >= -tiny,
-        end_falling: g[degree_g] <= tiny,
+        start_rising: g.iter().find(settled).is_none_or(|&c| c > 0.0),
+        end_falling: g.iter().rev().find(settled).is_none_or(|&c| c < 0.0),
     }
 }
 
@@ -1909,21 +1922,49 @@ pub(crate) fn min_continuity_within(
     period: Option<f64>,
     (first, last): (f64, f64),
 ) -> Continuity {
-    knots
-        .iter()
-        .zip(multiplicities)
-        .filter(|(knot, _)| {
-            let shifted = match period {
-                Some(period) => {
-                    crate::math::parameter_range::wrap_into_period(**knot, first, period)
-                }
-                None => **knot,
-            };
-            first < shifted && shifted < last
-        })
-        .map(|(_, &multiplicity)| knot_continuity(degree, multiplicity))
+    knots_inside(knots, multiplicities, period, (first, last))
+        .map(|(_, multiplicity)| knot_continuity(degree, multiplicity))
         .min()
         .unwrap_or(Continuity::Smooth)
+}
+
+/// The knots strictly inside `(first, last)`, with their multiplicities, a
+/// periodic direction's shifted by whole periods into the range (which
+/// spans at most one period) and so not in order. A shifted knot carries
+/// the rounding of the shift: one within it of an end is that end.
+pub(crate) fn knots_inside(
+    knots: &[f64],
+    multiplicities: &[u32],
+    period: Option<f64>,
+    (first, last): (f64, f64),
+) -> impl Iterator<Item = (f64, u32)> {
+    // The last knot of a period is the first of the next.
+    let distinct = knots.len() - usize::from(period.is_some());
+    knots[..distinct]
+        .iter()
+        .zip(multiplicities)
+        .filter_map(move |(&knot, &multiplicity)| {
+            let (shifted, rounding) = match period {
+                Some(period) => {
+                    let shifted =
+                        crate::math::parameter_range::wrap_into_period(knot, first, period);
+                    (shifted, shift_rounding(knot, shifted))
+                }
+                None => (knot, 0.0),
+            };
+            (first + rounding < shifted && shifted < last - rounding)
+                .then_some((shifted, multiplicity))
+        })
+}
+
+/// The rounding of a parameter shifted by whole periods from `from` to
+/// `to`; none when it was not shifted.
+fn shift_rounding(from: f64, to: f64) -> f64 {
+    if from == to {
+        0.0
+    } else {
+        4.0 * f64::EPSILON * from.abs().max(to.abs()).max((to - from).abs())
+    }
 }
 
 #[cfg(test)]

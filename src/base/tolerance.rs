@@ -156,6 +156,14 @@ impl Tolerance {
         extent.min(self.confusion / self.angular)
     }
 
+    /// The confusion about points whose largest coordinate is `largest`:
+    /// no less than 16 roundings of it, below which the coordinates do not
+    /// resolve a distance.
+    #[inline]
+    pub(crate) fn confusion_at(&self, largest: f64) -> f64 {
+        self.confusion.max(16.0 * f64::EPSILON * largest)
+    }
+
     /// The parameter width `last - first` of `bounds`, over which a
     /// derivative is measured by [`Self::is_negligible_derivative`]. An
     /// unbounded range is measured across the model instead: the model

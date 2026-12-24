@@ -160,6 +160,14 @@ pub(crate) fn representative(
     (shifted <= range.1).then_some(shifted)
 }
 
+/// `parameter` in `range`: its representative there, else the nearest
+/// end.
+#[inline]
+pub(crate) fn into_range(parameter: f64, range: (f64, f64), period: Option<f64>) -> f64 {
+    representative(parameter, range, period)
+        .unwrap_or_else(|| nearest_end(parameter, range, period))
+}
+
 /// The representative in `range` of a point at `parameter`, or `None`
 /// when the point lies farther than `tol.confusion` in space beyond the
 /// range.
@@ -186,7 +194,11 @@ pub(crate) fn in_range(
             if parameter >= range.0 && parameter <= range.1 {
                 return Some(parameter);
             }
-            (range.0 - parameter, parameter - range.1)
+            if parameter > range.1 {
+                (f64::INFINITY, parameter - range.1)
+            } else {
+                (range.0 - parameter, f64::INFINITY)
+            }
         }
         Some(period) => {
             let shifted = shifted_from_start(parameter, range.0, period);
@@ -196,7 +208,9 @@ pub(crate) fn in_range(
             (range.0 + period - shifted, shifted - range.1)
         }
     };
-    let (end, excess) = if past_end > 0.0 && (before_start <= 0.0 || past_end <= before_start) {
+    // A parameter a rounding before the start wraps to the start one period
+    // on: no distance at all before it.
+    let (end, excess) = if past_end <= before_start {
         (range.1, past_end)
     } else {
         (range.0, before_start)

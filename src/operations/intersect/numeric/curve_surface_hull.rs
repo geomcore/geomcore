@@ -10,8 +10,8 @@ use crate::math::numeric::boxtree::boxes_apart;
 use crate::math::numeric::solve_3x3;
 use crate::math::parameter_domain::ParameterDomain;
 use crate::operations::intersect::numeric::bezier_pieces::{
-    CurvePieces, apart_along, bounding_box, box_size, dot, euclidean, largest_coordinate,
-    meets_at_most_once, net_normal, norm, stretches_along_rows, sub,
+    CurvePieces, POINT_ROUNDING, apart_along, bounding_box, box_size, dot, euclidean,
+    largest_coordinate, meets_at_most_once, net_normal, norm, stretches_along_rows,
 };
 use crate::operations::intersect::numeric::subdivision::{
     Node, OnceExhausted, PairTests, Subdivision, Visit, interval,
@@ -150,9 +150,12 @@ const NEWTON_STEPS: usize = 32;
 ///   spread of the whole curve piece: `sqrt(tol.confusion L)`, `L` the
 ///   diagonal of the curve's pole box, about how far apart the two roots
 ///   of a grazing contact sit on a shape of that size, so the pair's own
-///   hit would be one contact with it. Any other hit is still kept. (Near a shallow
-///   crossing, the pieces beside it stay within `tol.confusion` of each
-///   other without meeting.)
+///   hit would be one contact with it. That holds only for a piece that
+///   stays within `tol.confusion` of the surface's tangent plane there,
+///   or clear of the patch: a curve that leaves the plane and meets the
+///   patch crosses the surface again. Any other hit is still kept. (Near
+///   a shallow crossing, the pieces beside it stay within
+///   `tol.confusion` of each other without meeting.)
 ///
 /// A tangency or an overlap never separates into such pairs, and a hit at
 /// a singular point of the surface defeats Newton's method. A pair is
@@ -261,12 +264,13 @@ impl PairTests for PieceTests<'_> {
         {
             return Visit::Settled;
         }
+        let coordinates = largest_coordinate(&curve_box).max(largest_coordinate(&patch_box));
         let once = meets_at_most_once(
             curve_points,
             pairs.net(1, node),
             patch_points,
             pairs.shape(1),
-            largest_coordinate(&curve_box).max(largest_coordinate(&patch_box)),
+            coordinates,
         );
         if once {
             let (t, r) = (node.range(0), node.rects[1]);
@@ -275,10 +279,21 @@ impl PairTests for PieceTests<'_> {
                 && let Some(hit) = self.record(x)
             {
                 let merges = || {
-                    let gap = self.contact_spread();
-                    curve_points
-                        .iter()
-                        .all(|p| norm(sub(*p, [hit.x, hit.y, hit.z])) <= gap)
+                    let spread = self.contact_spread();
+                    let offsets = || {
+                        curve_points
+                            .iter()
+                            .map(|p| Point::new(p[0], p[1], p[2]) - hit)
+                    };
+                    if offsets().any(|offset| offset.magnitude() > spread) {
+                        return false;
+                    }
+                    let (_, [su, sv]) = self.surface.first_derivatives(x[1], x[2]);
+                    let touching = su.cross(sv).normalized().is_some_and(|across| {
+                        offsets().all(|offset| offset.dot(across).abs() <= gap)
+                    });
+                    let rounding = POINT_ROUNDING * coordinates;
+                    touching || apart_along(normal, curve_points, patch_points, rounding)
                 };
                 let inside = self.ranges[0].within_slack_of(x[0], t)
                     && self.ranges[1].within_slack_of(x[1], (r[0], r[1]))

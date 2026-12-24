@@ -4,8 +4,7 @@
 //! curves tilted just out of one plane tell two approaches from one.
 
 use crate::geometry::curves::ParametricCurve;
-use crate::math::parameter_domain::ParameterDomain;
-use crate::operations::search_domain::curve_domain;
+use crate::operations::search_domain::curve_way;
 use crate::{Point, Tolerance};
 
 /// Whether shapes `gap` apart at each fraction of the way between two hits
@@ -24,21 +23,6 @@ pub(crate) fn stay_together(gap: impl Fn(f64) -> f64, tol: Tolerance) -> bool {
         .all(|fraction| gap(fraction) <= tol.confusion)
 }
 
-/// Whether two parameters of `domain` are nearer each other across its
-/// ends than straight, were it closed there: worth asking the shape.
-pub(crate) fn nearer_across_the_ends(domain: ParameterDomain, from: f64, to: f64) -> bool {
-    !domain.is_periodic() && domain.is_finite() && (to - from).abs() > 0.5 * domain.width()
-}
-
-/// `domain` read as one turn: for a shape closed without a period, whose
-/// ends are one point.
-pub(crate) fn as_a_turn(domain: ParameterDomain) -> ParameterDomain {
-    ParameterDomain::Periodic {
-        start: domain.start(),
-        period: domain.width(),
-    }
-}
-
 /// Whether `first` and `second` stay within confusion of each other
 /// between two hits, each given by its parameter on either curve, the
 /// shorter way round a closed curve.
@@ -53,36 +37,18 @@ where
     A: ParametricCurve + ?Sized,
     B: ParametricCurve + ?Sized,
 {
-    let between = |s_domain: ParameterDomain, t_domain: ParameterDomain| {
-        let (ds, dt) = (s_domain.step(s0, s1), t_domain.step(t0, t1));
-        stay_together(
-            |fraction| {
-                let s = s_domain.wrap_period(s0 + ds * fraction);
-                let t = t_domain.wrap_period(t0 + dt * fraction);
-                first.point_at(s).distance(second.point_at(t))
-            },
-            tol,
-        )
-    };
-    let (s_domain, t_domain) = (curve_domain(first), curve_domain(second));
-    if between(s_domain, t_domain) {
-        return true;
-    }
-    let across_first = nearer_across_the_ends(s_domain, s0, s1) && first.is_closed(tol);
-    let across_second = nearer_across_the_ends(t_domain, t0, t1) && second.is_closed(tol);
-    (across_first || across_second)
-        && between(
-            if across_first {
-                as_a_turn(s_domain)
-            } else {
-                s_domain
-            },
-            if across_second {
-                as_a_turn(t_domain)
-            } else {
-                t_domain
-            },
-        )
+    let (on_first, on_second) = (
+        curve_way(first, s0, s1, tol),
+        curve_way(second, t0, t1, tol),
+    );
+    stay_together(
+        |fraction| {
+            first
+                .point_at(on_first.at(fraction))
+                .distance(second.point_at(on_second.at(fraction)))
+        },
+        tol,
+    )
 }
 
 /// `hits`, ordered along the first curve, without those that are one

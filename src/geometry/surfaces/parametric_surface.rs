@@ -8,8 +8,8 @@ use crate::geometry::curves::{Curve, Curve2D, TrimmedCurve, TrimmedCurve2D};
 use crate::Continuity;
 use crate::geometry::surfaces::uv_curve::from_curve::curve_3d_to_uv_over;
 use crate::geometry::surfaces::{
-    BSplineSurface, Curve3DToUvError, ElementarySurface, ExtrusionSurface, RevolutionSurface,
-    TrimmedSurface, TrimmedSurfaceConstructionError, UvCurveTo3DError,
+    BSplineSurface, Curve3DToUvError, ElementarySurface, ExtrusionSurface, OffsetSurface,
+    RevolutionSurface, TrimmedSurface, TrimmedSurfaceConstructionError, UvCurveTo3DError,
 };
 use crate::math::elementary::surface::Inversion;
 use crate::{Direction, Point, SurfaceProjection, Tolerance, Vector};
@@ -857,6 +857,15 @@ pub trait ParametricSurface {
     /// A type that wraps another surface forwards it (ADR 0022).
     #[doc(hidden)]
     fn as_revolution(&self) -> Option<&RevolutionSurface> {
+        None
+    }
+
+    /// Routing hook of the patch boxes, hidden from the documentation: the
+    /// surface as an offset surface, whose patch lies within its distance
+    /// of the basis's. `None` for any other surface, the default. A type
+    /// that wraps another surface forwards it (ADR 0022).
+    #[doc(hidden)]
+    fn as_offset(&self) -> Option<&OffsetSurface> {
         None
     }
 

@@ -114,11 +114,17 @@ src/
 │   │   ├── exact/           IntersectExact and the closed-form solvers, by family:
 │   │   │                    curve_curve.rs, curve_surface.rs, surface_surface.rs.
 │   │   │                    conic.rs and conic_2d.rs solve a conic against a quadric
-│   │   │                    or another conic for them. quartic.rs is the quartic
+│   │   │                    or another conic for them. contact.rs decides whether two
+│   │   │                    surfaces touch (ADR 0057), nearest_approach.rs where two
+│   │   │                    curves come nearest (ADR 0060), near_section.rs where a
+│   │   │                    curve stays near a surface (ADR 0061). quartic.rs is the quartic
 │   │   │                    curve where two quadrics meet, read along the generators
 │   │   │                    of the ruled one and fitted within confusion (ADR 0036,
 │   │   │                    0040, 0041); quartic/branch.rs is QuarticBranch, its
-│   │   │                    pieces that run to infinity (ADR 0042)
+│   │   │                    pieces that run to infinity (ADR 0042);
+│   │   │                    quartic/tube_circles.rs reads a torus against a surface
+│   │   │                    by its tube circles, quartic/octic.rs where that takes
+│   │   │                    the zeros of two trigonometric polynomials
 │   │   ├── numeric/         the searches for pairs with no closed form. subdivision.rs is
 │   │   │                    the one driver of the searches on Bézier pieces (the queue of
 │   │   │                    pairs, the budget of halvings, the pairs left unsettled);
@@ -132,8 +138,6 @@ src/
 │   │   │                    refined, or piece pairs on B-splines); overlap_runs.rs joins
 │   │   │                    the runs along which a curve lies on the other operand;
 │   │   │                    embedding_2d.rs meets 2D curves through the 3D search, at z = 0.
-│   │   │                    parameter_domain.rs is the bounds or period of a curve or a
-│   │   │                    surface direction, with the searches' wrapping and slack.
 │   │   │                    surface_patches.rs turns any surface into Bézier patches with a
 │   │   │                    map back to its own parameters (ADR 0026).
 │   │   │                    marching.rs composes marching/: the surface pair (pair.rs), the
@@ -150,6 +154,9 @@ src/
 │   │                    offset/surfaces.rs Offset, the offset of a surface, of
 │   │                    its own type when elementary, an OffsetSurface
 │   │                    otherwise (ADR 0059)
+│   ├── search_domain.rs the domain a numeric search runs over on a curve or a
+│   │                    surface, the way between two parameters, across the seam
+│   │                    of a closed shape, and whether a minimum holds there
 │   └── projection.rs    results of point projection (CurveProjection, …)
 │
 ├── bounding_box/        HasBoundingBox and HasBoundingBox2D, the queries that ask a
@@ -165,6 +172,8 @@ src/
     │                    the errors its checks raise
     ├── numeric/         polynomial roots, Bernstein form, solvers, quadrature,
     │                    symmetric eigenvectors, Levenberg–Marquardt steps
+    ├── parameter_domain.rs  the bounds or the period of one parameter in a
+    │                    numeric search, with the searches' wrapping, steps and slack
     └── parameter_range.rs  the rules of a parameter range: the shift by whole
                          periods, the slack at the ends, the nearest end across
                          the seam; the trimmed curves and surfaces and the

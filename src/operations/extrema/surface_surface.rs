@@ -16,6 +16,7 @@ use crate::operations::extrema::surface_search::{
 };
 use crate::operations::extrema::{Extremum, parameters_apart};
 use crate::operations::intersect::{Completeness, SurfaceSurfaceRegion};
+use crate::operations::search_domain::{surface_minimum_holds_at_seams, surface_ways};
 use crate::{Cylinder, Plane, Point, Sphere, Tolerance, Vector};
 
 /// One local minimum of the distance between two surfaces (see
@@ -638,7 +639,13 @@ impl<A: ParametricSurface, B: ParametricSurface> Search<'_, A, B> {
                 });
             holds_off_focus(extremum.distance, probes, self.tol)
         };
-        (finite && on_first && on_second && holds)
+        let at_seams = || {
+            let e = &extremum;
+            let (first, second) = (e.first_parameter_array(), e.second_parameter_array());
+            surface_minimum_holds_at_seams(self.first, first, e.second_point, self.tol)
+                && surface_minimum_holds_at_seams(self.second, second, e.first_point, self.tol)
+        };
+        (finite && on_first && on_second && holds && at_seams())
             .then(|| self.closed(&extremum).unwrap_or(extremum))
     }
 
@@ -689,22 +696,24 @@ impl<A: ParametricSurface, B: ParametricSurface> Search<'_, A, B> {
     /// Whether no ridge parts `p` from `q` along the straight way in the
     /// parameters of both surfaces, each periodic one the shorter way round.
     fn straight_between(&self, p: &SurfaceSurfaceExtremum, q: &SurfaceSurfaceExtremum) -> bool {
-        let way = |domains: [ParameterDomain; 2], from: [f64; 2], to: [f64; 2]| {
-            [0, 1].map(|i| domains[i].step(from[i], to[i]))
-        };
-        let (first, second) = (p.first_parameter_array(), p.second_parameter_array());
-        let on_first = way(self.first_domains, first, q.first_parameter_array());
-        let on_second = way(self.second_domains, second, q.second_parameter_array());
+        let [first_u, first_v] = surface_ways(
+            self.first,
+            p.first_parameter_array(),
+            q.first_parameter_array(),
+            self.tol,
+        );
+        let [second_u, second_v] = surface_ways(
+            self.second,
+            p.second_parameter_array(),
+            q.second_parameter_array(),
+            self.tol,
+        );
         one_basin(
             p.distance,
             q.distance,
             |f| {
-                let a = self
-                    .first
-                    .point_at(first[0] + f * on_first[0], first[1] + f * on_first[1]);
-                let b = (self.second)
-                    .point_at(second[0] + f * on_second[0], second[1] + f * on_second[1]);
-                a.distance(b)
+                let on_first = self.first.point_at(first_u.at(f), first_v.at(f));
+                on_first.distance(self.second.point_at(second_u.at(f), second_v.at(f)))
             },
             self.tol,
         )
@@ -715,14 +724,12 @@ impl<A: ParametricSurface, B: ParametricSurface> Search<'_, A, B> {
         let to = q.first_parameter_array();
         let mut feet = self.feet_from(p, to);
         let from = p.first_parameter_array();
-        let way = [0, 1].map(|i| self.first_domains[i].step(from[i], to[i]));
+        let [u, v] = surface_ways(self.first, from, to, self.tol);
         let no_ridge = one_basin(
             p.distance,
             q.distance,
             |f| {
-                let point = self
-                    .first
-                    .point_at(from[0] + f * way[0], from[1] + f * way[1]);
+                let point = self.first.point_at(u.at(f), v.at(f));
                 feet.foot_at(f).point.distance(point)
             },
             self.tol,
@@ -738,15 +745,12 @@ impl<A: ParametricSurface, B: ParametricSurface> Search<'_, A, B> {
         to: [f64; 2],
     ) -> Carried<'_, B, impl Fn(f64) -> Point + '_> {
         let from = e.first_parameter_array();
-        let way = [0, 1].map(|i| self.first_domains[i].step(from[i], to[i]));
+        let [u, v] = surface_ways(self.first, from, to, self.tol);
         let chord = e.first_point.distance(self.first.point_at(to[0], to[1]));
         Carried::new(
             self.second,
             self.second_domains,
-            move |f| {
-                self.first
-                    .point_at(from[0] + f * way[0], from[1] + f * way[1])
-            },
+            move |f| self.first.point_at(u.at(f), v.at(f)),
             e.second_parameter_array(),
             chord,
             self.scale,
@@ -817,15 +821,12 @@ impl<A: ParametricSurface, B: ParametricSurface> Search<'_, A, B> {
         to: [f64; 2],
     ) -> SurfaceSurfaceExtremum {
         let from = e.second_parameter_array();
-        let way = [0, 1].map(|i| self.second_domains[i].step(from[i], to[i]));
+        let [u, v] = surface_ways(self.second, from, to, self.tol);
         let chord = e.second_point.distance(self.second.point_at(to[0], to[1]));
         let mut feet = Carried::new(
             self.first,
             self.first_domains,
-            |f| {
-                self.second
-                    .point_at(from[0] + f * way[0], from[1] + f * way[1])
-            },
+            |f| self.second.point_at(u.at(f), v.at(f)),
             e.first_parameter_array(),
             chord,
             self.scale,

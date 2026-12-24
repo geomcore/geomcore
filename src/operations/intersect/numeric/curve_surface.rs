@@ -11,12 +11,12 @@ use crate::operations::intersect::numeric::curve_curve::SHARPEST_TOUCH_RADIUS_IN
 use crate::operations::intersect::numeric::curve_surface_hull::CurveSurfaceHits;
 use crate::operations::intersect::numeric::marching::{REACH, anchor, own_size};
 use crate::operations::intersect::numeric::{overlap_runs, pairs_with_bspline};
-use crate::operations::intersect::one_contact::{self, as_a_turn, nearer_across_the_ends};
+use crate::operations::intersect::one_contact;
 use crate::operations::intersect::results::sort_by_parameter;
 use crate::operations::intersect::{
     CurveSurfaceHit, CurveSurfaceIntersection, curve_surface_multiplicity,
 };
-use crate::operations::search_domain::{curve_domain, u_domain, v_domain};
+use crate::operations::search_domain::{curve_domain, curve_way, surface_ways, u_domain, v_domain};
 use crate::{Frame, HasBoundingBox, Point, Tolerance, Transform, Transformable, Vector};
 
 /// The window an unbounded curve defined outside the crate is seeded
@@ -289,39 +289,20 @@ where
     C: ParametricCurve,
     S: ParametricSurface,
 {
-    let (t0, (u0, v0)) = (kept.curve_parameter, kept.surface_parameters);
-    let (t1, (u1, v1)) = (hit.curve_parameter, hit.surface_parameters);
-    let between = |[along, across, up]: [ParameterDomain; 3]| {
-        let (dt, du, dv) = (along.step(t0, t1), across.step(u0, u1), up.step(v0, v1));
-        one_contact::stay_together(
-            |fraction| {
-                let on_curve = curve.point_at(along.wrap_period(t0 + dt * fraction));
-                let on_surface = surface.point_at(
-                    across.wrap_period(u0 + du * fraction),
-                    up.wrap_period(v0 + dv * fraction),
-                );
-                on_curve.distance(on_surface)
-            },
-            tol,
-        )
-    };
-    let domains = [curve_domain(curve), u_domain(surface), v_domain(surface)];
-    if between(domains) {
-        return true;
-    }
-    let across = [
-        nearer_across_the_ends(domains[0], t0, t1) && curve.is_closed(tol),
-        nearer_across_the_ends(domains[1], u0, u1) && surface.is_u_closed(tol),
-        nearer_across_the_ends(domains[2], v0, v1) && surface.is_v_closed(tol),
-    ];
-    across.contains(&true)
-        && between(std::array::from_fn(|k| {
-            if across[k] {
-                as_a_turn(domains[k])
-            } else {
-                domains[k]
-            }
-        }))
+    let along = curve_way(curve, kept.curve_parameter, hit.curve_parameter, tol);
+    let [across, up] = surface_ways(
+        surface,
+        kept.surface_parameters.into(),
+        hit.surface_parameters.into(),
+        tol,
+    );
+    one_contact::stay_together(
+        |fraction| {
+            let on_surface = surface.point_at(across.at(fraction), up.at(fraction));
+            curve.point_at(along.at(fraction)).distance(on_surface)
+        },
+        tol,
+    )
 }
 
 /// Generic curve-surface intersection for any parametric curve and surface.
@@ -574,7 +555,7 @@ fn held(
     if (x - end).abs() * partial(end).magnitude() <= tol.confusion {
         Some(end)
     } else {
-        closed().then(|| as_a_turn(domain).wrap_period(x))
+        closed().then(|| domain.as_a_turn().wrap_period(x))
     }
 }
 

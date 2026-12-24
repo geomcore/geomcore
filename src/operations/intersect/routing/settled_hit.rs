@@ -13,7 +13,7 @@
 use super::{CurveBasis, CurveTier};
 use crate::Tolerance;
 use crate::base::tier::operations::VectorOperations;
-use crate::math::parameter_range::{nearest_end, representative};
+use crate::math::parameter_range::into_range;
 use crate::operations::intersect::GenericCurveCurveHit;
 
 /// The most halvings of the golden-section search: its bracket shrinks by
@@ -31,7 +31,7 @@ const BRACKET_STEPS: u32 = 64;
 pub(super) fn point_confusion<P: CurveTier>(point: P, tol: Tolerance) -> f64 {
     let point = point.embedded();
     let largest = point.x.abs().max(point.y.abs()).max(point.z.abs());
-    tol.confusion.max(16.0 * f64::EPSILON * largest)
+    tol.confusion_at(largest)
 }
 
 /// Whether `point` lies within confusion of both curves' points at the
@@ -45,13 +45,6 @@ pub(super) fn lies_on_both<P: CurveTier>(
 ) -> bool {
     let confusion = point_confusion(point, tol);
     point.distance(on_first) <= confusion && point.distance(on_second) <= confusion
-}
-
-/// `parameter` in `range`: its representative there, else the nearest
-/// end.
-fn into_range(parameter: f64, range: (f64, f64), period: Option<f64>) -> f64 {
-    representative(parameter, range, period)
-        .unwrap_or_else(|| nearest_end(parameter, range, period))
 }
 
 /// The hit at `start` on the first curve moved to where the curves come
@@ -171,18 +164,13 @@ pub(super) fn settled_hit<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P>>(
 /// first (ADR 0060).
 const SHALLOW_TURN: f64 = 0.1;
 
-/// The sine of the largest angle a crossing may make and still be shallow:
-/// the curves stay within confusion of each other over 16 confusions about
-/// it. A steeper crossing past a range end is kept only within confusion
-/// of the end along the curve, as before.
-const SHALLOW_SINE: f64 = 0.125;
-
 /// Whether curves crossing at `first(found)`, `second(found_second)` past
-/// the given range ends (`None` for a curve inside its range) cross so
-/// shallowly that they may stay within confusion of each other back to
-/// those ends: the sine of their angle, at most [`SHALLOW_SINE`], times
-/// the farther excess, measured along the curves, is within confusion. A closed curve's crossing more
-/// than [`SHALLOW_TURN`] past its range is not; the tangents are read only
+/// the given range ends (`None` for a curve inside its range) may stay
+/// within confusion of each other back to those ends: the sine of their
+/// angle times the farther excess, measured along the curves, is within
+/// twice confusion, once for the crossing itself, which may stand that far
+/// off a curve; the caller then measures the distance. So an edge ending on another meets it there, however its
+/// vertex was rounded. A closed curve's crossing more than [`SHALLOW_TURN`] past its range is not; the tangents are read only
 /// for the others.
 #[inline(never)]
 pub(super) fn shallow_past_range<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P>>(
@@ -219,6 +207,5 @@ pub(super) fn shallow_past_range<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P
     let (speed, speed_second) = (along.magnitude(), along_second.magnitude());
     let cosine = along.dot(along_second) / (speed * speed_second);
     let sine = (1.0 - cosine * cosine).max(0.0).sqrt();
-    sine <= SHALLOW_SINE
-        && (excess_first * speed).max(excess_second * speed_second) * sine <= tol.confusion
+    (excess_first * speed).max(excess_second * speed_second) * sine <= 2.0 * tol.confusion
 }

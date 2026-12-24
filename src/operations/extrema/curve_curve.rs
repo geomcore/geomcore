@@ -5,12 +5,12 @@ use crate::Direction;
 use crate::base::TierPoint;
 use crate::geometry::curves::ParametricCurve;
 use crate::math::numeric::{newton_min_1d, newton_min_2d};
-use crate::math::parameter_domain::ParameterDomain;
+use crate::math::parameter_domain::{ParameterDomain, Way};
 use crate::operations::extrema::curve_curve_pieces::curve_curve_seeds;
 use crate::operations::extrema::operand::CurveExtremaOperand;
 use crate::operations::extrema::{Extremum, parameters_apart};
 use crate::operations::intersect::{Completeness, CurveCurveRegion};
-use crate::operations::search_domain::curve_domain;
+use crate::operations::search_domain::{curve_domain, curve_minimum_holds_at_seam, curve_way};
 use crate::{Point, Point2D, Tolerance, Vector};
 use std::ops::Deref;
 
@@ -415,7 +415,9 @@ struct Straight {
 impl Straight {
     /// `curve` as a straight curve, if it is one over its whole domain
     /// (lines, straight segments): checked against the affine extension
-    /// of its reference point and tangent at a spread of parameters.
+    /// of its reference point and tangent at a spread of parameters, within
+    /// the rounding of the coordinates there. A looser test takes a flat arc
+    /// far from the origin for its tangent, and loses its crossings.
     fn of<C: ParametricCurve>(curve: &C, dom: ParameterDomain) -> Option<Straight> {
         const SPREAD: [f64; 6] = [0.137, 0.382, 0.5, 0.731, 0.919, 1.0];
         const REACH: [f64; 4] = [0.7, 3.1, 17.3, 101.9];
@@ -438,12 +440,11 @@ impl Straight {
         if line.dir.magnitude() <= 0.0 {
             return None;
         }
-        let size = |p: Point| (p - Point::ORIGIN).magnitude();
         probes
             .into_iter()
             .all(|u| {
                 let (p, q) = (curve.point_at(u), line.point(u));
-                p.distance(q) <= 1e-12 * (size(p) + size(line.origin) + p.distance(line.origin))
+                p.distance(q) <= distance_rounding(coordinate_size([&p, &q, &line.origin]))
             })
             .then_some(line)
     }
@@ -740,7 +741,10 @@ where
             tol,
         );
         if t.is_finite() && optimal {
-            found.push(extremum(t));
+            let minimum = extremum(t);
+            if curve_minimum_holds_at_seam(curve, t, minimum.first_point, tol) {
+                found.push(minimum);
+            }
         }
     }
     let distance = |t: f64| {
@@ -749,13 +753,8 @@ where
             .distance(curve.point_at(t))
     };
     let same_valley = |p: &CurveCurveExtremum, q: &CurveCurveExtremum| {
-        let dt = dom.step(p.second_parameter, q.second_parameter);
-        flat_between(
-            p.distance,
-            q.distance,
-            |f| distance(p.second_parameter + f * dt),
-            tol,
-        )
+        let way = curve_way(curve, p.second_parameter, q.second_parameter, tol);
+        flat_between(p.distance, q.distance, |f| distance(way.at(f)), tol)
     };
     let representative = |e: &CurveCurveExtremum| {
         let r = extremum(dom.reference());
@@ -1085,7 +1084,12 @@ where
         let (s, t) = (da.wrap(s), db.wrap(t));
         let ((_, g, h), speed) = local(s, t);
         if s.is_finite() && t.is_finite() && is_box_minimum([s, t], g, h, speed, bounds, tol) {
-            found.push(curve_pair_extremum(a, b, s, t));
+            let minimum = curve_pair_extremum(a, b, s, t);
+            if curve_minimum_holds_at_seam(a, s, minimum.second_point, tol)
+                && curve_minimum_holds_at_seam(b, t, minimum.first_point, tol)
+            {
+                found.push(minimum);
+            }
         }
     }
     let same_valley =
@@ -1130,14 +1134,14 @@ where
     if !p.parameters_apart(q, tol) {
         return true;
     }
-    let ds = da.step(p.first_parameter, q.first_parameter);
-    let dt = db.step(p.second_parameter, q.second_parameter);
+    let on_first = curve_way(a, p.first_parameter, q.first_parameter, tol);
+    let on_second = curve_way(b, p.second_parameter, q.second_parameter, tol);
     let straight = |f: f64| {
-        a.point_at(p.first_parameter + f * ds)
-            .distance(b.point_at(p.second_parameter + f * dt))
+        a.point_at(on_first.at(f))
+            .distance(b.point_at(on_second.at(f)))
     };
-    let along_first = (p.first_parameter, ds, p.second_parameter, q.second_point);
-    let along_second = (p.second_parameter, dt, p.first_parameter, q.first_point);
+    let along_first = (on_first, p.second_parameter, q.second_point);
+    let along_second = (on_second, p.first_parameter, q.first_point);
     if flat_between(p.distance, q.distance, straight, tol) {
         return true;
     }
@@ -1205,14 +1209,14 @@ pub(crate) fn flat_minimum(g: [f64; 2], h: [[f64; 2]; 2], speed: [f64; 2], tol: 
     smallest.is_nan() || smallest <= VALLEY_FLATNESS
 }
 
-/// Whether `leader`, walked from `start` by `step`, keeps its closest
+/// Whether `leader`, walked along `way`, keeps its closest
 /// point on `follower` (from `warm`, then from the last one) within
 /// `tol.confusion` of `distance`, and the last of them is `arrival`.
 fn walks_along_valley<L, F>(
     leader: &L,
     follower: &F,
     follower_domain: ParameterDomain,
-    (start, step, warm, arrival): (f64, f64, f64, Point),
+    (way, warm, arrival): (Way, f64, Point),
     distance: f64,
     tol: Tolerance,
 ) -> bool
@@ -1223,7 +1227,7 @@ where
     let mut warm = warm;
     let mut last = None;
     for k in 1..=VALLEY_WALK_STEPS {
-        let point = leader.point_at(start + step * k as f64 / VALLEY_WALK_STEPS as f64);
+        let point = leader.point_at(way.at(k as f64 / VALLEY_WALK_STEPS as f64));
         let (u, foot) = closest_from(follower, follower_domain, point, warm);
         if (foot.distance(point) - distance).abs() > tol.confusion {
             return false;

@@ -699,32 +699,12 @@ impl IntersectExact<Plane> for Plane {
             let dir = d * (1.0 / sin);
             let o1 = self.frame().origin();
             let o2 = other.frame().origin();
-            let e1 = n1.x * o1.x + n1.y * o1.y + n1.z * o1.z;
-            let e2 = n2.x * o2.x + n2.y * o2.y + n2.z * o2.z;
-            let a = [n1.x, n1.y, n1.z];
-            let b = [n2.x, n2.y, n2.z];
-            let ax = [d.x.abs(), d.y.abs(), d.z.abs()];
-            let k = if ax[0] >= ax[1] && ax[0] >= ax[2] {
-                0
-            } else if ax[1] >= ax[2] {
-                1
-            } else {
-                2
-            };
-            let (i, j) = match k {
-                0 => (1, 2),
-                1 => (0, 2),
-                _ => (0, 1),
-            };
-            // det == +-d[k], nonzero by the parallel guard above.
-            let det = a[i] * b[j] - a[j] * b[i];
-            let xi = (e1 * b[j] - e2 * a[j]) / det;
-            let xj = (a[i] * e2 - b[i] * e1) / det;
-            let mut p = [0.0, 0.0, 0.0];
-            p[i] = xi;
-            p[j] = xj;
-            let line = Line::new(Point::new(p[0], p[1], p[2]), dir)
-                .expect("intersection direction is nonzero by construction");
+            // From the first plane's origin, across the line within that
+            // plane: solved about the world origin, the line would lose
+            // accuracy with its distance from it.
+            let foot = o1 + dir.cross(n1.vector()) * ((o2 - o1).dot(n2) / sin);
+            let line =
+                Line::new(foot, dir).expect("intersection direction is nonzero by construction");
             PlanePlaneIntersection::Line(line)
         }
     }
@@ -1286,6 +1266,21 @@ impl AroundSphere {
     }
 }
 
+/// The closest points of two axes that are not parallel, each given by a
+/// point and a unit direction. Solved from cross products, whose rounding
+/// is divided by the sine of the angle between the axes once: `1 - cos²`
+/// cancels at a small angle. The second is the foot of the first on its
+/// axis, so the two do not drift apart along the axes.
+pub(super) fn closest_points_of_axes(
+    (p1, a1): (Point, Vector),
+    (p2, a2): (Point, Vector),
+) -> (Point, Point) {
+    let across = a1.cross(a2);
+    let along = (p2 - p1).cross(a2).dot(across) / across.square_magnitude();
+    let q1 = p1 + a1 * along;
+    (q1, p2 + a2 * a2.dot(q1 - p2))
+}
+
 /// The point where two axes that are not parallel meet: the middle of
 /// their closest points, with how far apart those are, or `None` when they
 /// are more than `tol.confusion` apart.
@@ -1294,12 +1289,7 @@ fn axes_meeting_point(
     (p2, a2): (Point, Vector),
     tol: Tolerance,
 ) -> Option<(Point, f64)> {
-    let w = p1 - p2;
-    let c = a1.dot(a2);
-    let (d, e) = (a1.dot(w), a2.dot(w));
-    let denominator = 1.0 - c * c;
-    let q1 = p1 + a1 * ((c * e - d) / denominator);
-    let q2 = p2 + a2 * ((e - c * d) / denominator);
+    let (q1, q2) = closest_points_of_axes((p1, a1), (p2, a2));
     let miss = q1.distance(q2);
     (miss <= tol.confusion).then(|| (q1 + (q2 - q1) * 0.5, miss))
 }
@@ -1349,11 +1339,10 @@ fn common_sphere_conics<S>(
     let planes = [plane(1.0)?, plane(-1.0)?];
     // The line where `x·a₁ = offset₁` and `x·a₂ = offset₂`, from its
     // point nearest the centre along the direction across both axes.
-    let c = a1.dot(a2);
-    let denominator = 1.0 - c * c;
-    let nearest = a1 * ((first.offset - c * second.offset) / denominator)
-        + a2 * ((second.offset - c * first.offset) / denominator);
-    let across = a1.cross(a2).normalized()?;
+    let normal = a1.cross(a2);
+    let nearest = (a2.cross(normal) * first.offset + normal.cross(a1) * second.offset)
+        * (1.0 / normal.square_magnitude());
+    let across = normal.normalized()?;
     let radius = 0.5 * (first.sphere_radius + second.sphere_radius);
     let distance = nearest.magnitude();
     let inside = radius - distance;

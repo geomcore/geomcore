@@ -20,7 +20,7 @@ use crate::geometry::curves::{
     Circle, Circle2D, Ellipse, Ellipse2D, Hyperbola, Hyperbola2D, Line, Line2D, Parabola,
     Parabola2D,
 };
-use crate::math::parameter_range::{nearest_end, representative};
+use crate::math::parameter_range::into_range;
 use crate::operations::intersect::numeric::embedding_2d::ToSpace;
 use crate::operations::intersect::results::{CurveCurveHitList, CurveCurveOverlapList};
 use crate::operations::intersect::{
@@ -264,13 +264,6 @@ fn distance_bound(
         }
         _ => f64::INFINITY,
     }
-}
-
-/// `parameter` in `range`: its representative there, else the nearest
-/// end.
-fn into_range(parameter: f64, range: (f64, f64), period: Option<f64>) -> f64 {
-    representative(parameter, range, period)
-        .unwrap_or_else(|| nearest_end(parameter, range, period))
 }
 
 /// Where `first` over `first_range` stays within confusion of `second`

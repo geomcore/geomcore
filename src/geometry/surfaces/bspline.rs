@@ -455,6 +455,21 @@ impl BSplineSurface {
             Direction::U => self.u_knots.bounds(),
             Direction::V => self.v_knots.bounds(),
         };
+        // An open surface shows it at one corner, a pole where its knots
+        // are clamped, without its boundaries.
+        let (u, v) = (self.u_knots.bounds(), self.v_knots.bounds());
+        if editing::is_clamped_to(&self.u_knots, u.0, u.1)
+            && editing::is_clamped_to(&self.v_knots, v.0, v.1)
+        {
+            let row = self.v_knots.pole_count();
+            let across = match direction {
+                Direction::U => self.poles.len() - row,
+                Direction::V => row - 1,
+            };
+            if self.poles[0].distance(self.poles[across]) > tol.confusion {
+                return false;
+            }
+        }
         let start = self.iso(direction, first);
         let end = self.iso(direction, last);
         let poles_meet = start
@@ -1773,6 +1788,7 @@ impl BSplineSurface {
     /// ```
     pub fn extrema(&self, point: Point, tol: Tolerance) -> Vec<SurfaceProjection> {
         use crate::operations::projection::snap_distance;
+        use crate::operations::search_domain::surface_minimum_holds_at_seams;
         if !point.is_finite() {
             return Vec::new();
         }
@@ -1801,8 +1817,12 @@ impl BSplineSurface {
         }
         let mut out: Vec<SurfaceProjection> = Vec::new();
         let mut kept: Vec<Point> = Vec::new();
-        for (u, v) in candidates {
+        for (index, (u, v)) in candidates.into_iter().enumerate() {
             let p = self.point_at(u, v);
+            // The projection, first, is a minimum of the closed surface.
+            if index > 0 && !surface_minimum_holds_at_seams(self, [u, v], point, tol) {
+                continue;
+            }
             if kept.iter().any(|q| q.distance(p) <= tol.confusion) {
                 continue;
             }

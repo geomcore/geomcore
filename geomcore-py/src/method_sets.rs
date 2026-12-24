@@ -1113,8 +1113,13 @@ macro_rules! parametric_surface {
                 let tol = tolerance(tol);
                 let curve = $crate::arguments::extract_curve_arg(curve)?;
                 let surface = &self.0;
-                let approximation = py.detach(|| {
-                    geomcore::curve_3d_to_uv_within(surface, &curve, max_deviation, tol)
+                let approximation = py.detach(|| match &curve {
+                    $crate::arguments::CurveArg::Whole(curve) => {
+                        geomcore::curve_3d_to_uv_within(surface, curve, max_deviation, tol)
+                    }
+                    $crate::arguments::CurveArg::Trimmed(curve) => {
+                        geomcore::curve_3d_to_uv_within(surface, curve, max_deviation, tol)
+                    }
                 });
                 Ok($crate::approximation::PyCurveApproximation2D(
                     approximation.map_err(python_error)?,

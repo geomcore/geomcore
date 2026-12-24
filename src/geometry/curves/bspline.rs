@@ -22,7 +22,7 @@ use crate::math::bspline::curve::SpanEnds;
 use crate::math::bspline::editing::{self, Elevation, Insertion, Lanes};
 use crate::math::numeric::boxtree::{Aabb, BoxTree, Lazy};
 use crate::math::numeric::quadrature;
-use crate::operations::projection::{CurveProjection, grows_inward, snap_distance};
+use crate::operations::projection::{CurveProjection, end_minima, grows_inward, snap_distance};
 use crate::{
     BSplineConstructionError, BSplineSplitError, DegreeElevationError, KnotInsertionError,
     KnotRemovalError,
@@ -1566,6 +1566,24 @@ impl<P: TierPoint> GenericBSplineCurve<P> {
         (first..first + count).map(move |i| self.poles[i % n])
     }
 
+    /// Each knot strictly between `first` and `last`, in order, with the
+    /// curve's continuity there. A periodic curve repeats its knots every
+    /// period, so a range across the seam takes them from consecutive
+    /// periods.
+    pub(crate) fn knots_inside(&self, first: f64, last: f64) -> Vec<(f64, u32)> {
+        let degree = self.degree() as u32;
+        let mut inside: Vec<(f64, u32)> = math::knots_inside(
+            self.knots(),
+            self.multiplicities(),
+            self.knots.period(),
+            (first, last),
+        )
+        .map(|(knot, multiplicity)| (knot, degree.saturating_sub(multiplicity)))
+        .collect();
+        inside.sort_by(|a, b| a.0.total_cmp(&b.0));
+        inside
+    }
+
     /// Calls `visit(span, piece)` in order for every knot span
     /// `span = (start, end)` meeting `[first, last]`, `piece` being the
     /// part of `[first, last]` inside it. A periodic curve repeats its
@@ -1699,11 +1717,9 @@ impl_for_both_tiers! {
             }
             if !self.is_periodic() {
                 let ends = [(first, self.derivative(first, 1)), (last, -self.derivative(last, 1))];
-                for (t, inward) in ends {
-                    if grows_inward(self.point_at(t) - point, inward) {
-                        params.push(t);
-                    }
-                }
+                let grows = ends.map(|(t, inward)| grows_inward(self.point_at(t) - point, inward, || self.derivative(t, 2)));
+                let minima = end_minima(grows, || self.is_closed(tol));
+                params.extend([first, last].into_iter().zip(minima).filter_map(|(t, m)| m.then_some(t)));
             } else if ends[n - 1].end_falling && ends[0].start_rising {
                 params.push(first);
             }

@@ -34,10 +34,12 @@ use crate::{
     Vector2D, curve_3d_to_uv_within,
 };
 use plane_cone::plane_cone_over_patches;
-use shared_boundary::{Shared, shared};
+use shared_boundary::{Shared, shared, shared_by_turned_rectangles};
+use touching_border::{add_border_contact, add_touching_borders, reach_beside};
 
 mod plane_cone;
 mod shared_boundary;
+mod touching_border;
 
 /// How much the march's box grows past the trimmed sides' box, as a
 /// fraction of its diagonal: a branch is traced a little past the ranges,
@@ -92,7 +94,8 @@ pub(super) fn route_restricted<A: SurfaceOperand, B: SurfaceOperand>(
     )
     .map(|section| section.with_exact_uv_curves(a, b, tol))
     .unwrap_or_else(|| route_within(a, b, within.as_ref(), tol));
-    on_bases.restricted(|curves, contact_points, coincident| {
+    let mut overlap_missed = false;
+    let result = on_bases.restricted(|curves, contact_points, coincident| {
         *curves = std::mem::take(curves)
             .into_iter()
             .flat_map(|piece| clipped(piece, sides, within, None, tol))
@@ -106,20 +109,34 @@ pub(super) fn route_restricted<A: SurfaceOperand, B: SurfaceOperand>(
                 .flatten()
                 .all(|side| side.holds_point(point, tol))
         });
+        if !*coincident {
+            add_touching_borders(curves, [a, b], sides, within, tol);
+        }
         if let [Some(one), Some(other)] = sides
             && *coincident
         {
-            match shared(&one, &other, tol) {
+            match shared(&one, &other, tol)
+                .or_else(|| shared_by_turned_rectangles(&one, &other, tol))
+            {
                 Some(Shared::Area) => {}
                 Some(Shared::Boundary(boundary)) => {
                     *coincident = false;
                     curves.extend(boundary.edges);
                     contact_points.extend(boundary.corners);
                 }
-                None => *coincident = rectangles_overlap(&one, &other, tol),
+                None => {
+                    *coincident = rectangles_overlap(&one, &other, tol);
+                    overlap_missed = !*coincident;
+                }
             }
         }
-    })
+    });
+    // Samples that find no overlap do not prove there is none.
+    if overlap_missed {
+        result.into_sampled()
+    } else {
+        result
+    }
 }
 
 /// Clips `on_basis`, the intersection of `curve` with the basis of
@@ -129,7 +146,9 @@ pub(super) fn route_restricted<A: SurfaceOperand, B: SurfaceOperand>(
 /// periodic direction, shifted by a period. An overlap, a stretch of the
 /// curve on the basis, is cut as a curve of two surfaces is (see
 /// [`clipped`]) into its pieces inside the ranges, and a point where it only
-/// touches them, as a segment ending on an edge does, is a hit.
+/// touches them, as a segment ending on an edge does, is a hit. A hit just
+/// past the ranges, where the curve still passes within confusion of the
+/// face's border, is moved there (see [`add_border_contact`]).
 pub(super) fn clip_to_face<C: CurveOperand, S: ParametricSurface + HasBoundingBox>(
     on_basis: CurveSurfaceIntersection,
     curve: &C,
@@ -138,16 +157,26 @@ pub(super) fn clip_to_face<C: CurveOperand, S: ParametricSurface + HasBoundingBo
 ) -> CurveSurfaceIntersection {
     let side = face.restriction();
     on_basis.restricted(|hits, overlaps| {
+        let mut beside = Vec::new();
         *hits = hits
             .iter()
-            .filter_map(|&hit| {
-                let surface_parameters = side.representative(hit.surface_parameters, tol)?;
-                Some(CurveSurfaceHit {
-                    surface_parameters,
-                    ..hit
-                })
-            })
+            .filter_map(
+                |&hit| match side.representative_or_distance(hit.surface_parameters, tol) {
+                    Ok(surface_parameters) => Some(CurveSurfaceHit {
+                        surface_parameters,
+                        ..hit
+                    }),
+                    Err(past) => {
+                        let reach = reach_beside((&hit, past), curve, &side, tol);
+                        beside.extend(reach.map(|reach| (hit, reach)));
+                        None
+                    }
+                },
+            )
             .collect();
+        for hit in beside {
+            add_border_contact(hits, hit, curve, &side, tol);
+        }
         if overlaps.is_empty() {
             return;
         }

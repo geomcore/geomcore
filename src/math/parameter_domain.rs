@@ -95,6 +95,47 @@ impl ParameterDomain {
         }
     }
 
+    /// The way from `from` to `to`, the shorter way round a period, and
+    /// across the ends of an interval where that is shorter and the shape
+    /// is `closed`: a circle trimmed to a whole turn, or a clamped spline
+    /// whose ends meet, runs on from its end to its start.
+    pub(crate) fn way(self, from: f64, to: f64, closed: impl FnOnce() -> bool) -> Way {
+        let across = !self.is_periodic()
+            && self.is_finite()
+            && (to - from).abs() > 0.5 * self.width()
+            && closed();
+        let domain = if across { self.as_a_turn() } else { self };
+        Way {
+            from,
+            step: domain.step(from, to),
+            domain,
+        }
+    }
+
+    /// The other end of a bounded interval from the end `x`, or `None`
+    /// when `x` is at neither end, and in a period, which has none.
+    pub(crate) fn opposite_end(self, x: f64) -> Option<f64> {
+        match self {
+            ParameterDomain::Interval(lo, hi) if self.is_finite() => {
+                if x <= lo {
+                    Some(hi)
+                } else {
+                    (x >= hi).then_some(lo)
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// The domain read as one turn: for a shape closed without a period,
+    /// whose ends are one point.
+    pub(crate) fn as_a_turn(self) -> ParameterDomain {
+        ParameterDomain::Periodic {
+            start: self.start(),
+            period: self.width(),
+        }
+    }
+
     /// The start of the domain: the start of a period, or the lower end of
     /// an interval.
     pub(crate) fn start(self) -> f64 {
@@ -158,6 +199,23 @@ impl ParameterDomain {
     pub(crate) fn within_slack_of(self, x: f64, (low, high): (f64, f64)) -> bool {
         let slack = self.slack();
         low - slack <= x && x <= high + slack
+    }
+}
+
+/// The way between two parameters of a curve or of a surface direction
+/// (see [`ParameterDomain::way`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Way {
+    from: f64,
+    step: f64,
+    domain: ParameterDomain,
+}
+
+impl Way {
+    /// The parameter at `fraction` of the way, in the domain.
+    #[inline]
+    pub(crate) fn at(&self, fraction: f64) -> f64 {
+        self.domain.wrap_period(self.from + self.step * fraction)
     }
 }
 

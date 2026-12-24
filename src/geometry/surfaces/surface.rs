@@ -291,6 +291,10 @@ impl ParametricSurface for Surface {
         surface_dispatch!(self, s => s.as_revolution())
     }
 
+    fn as_offset(&self) -> Option<&OffsetSurface> {
+        surface_dispatch!(self, s => s.as_offset())
+    }
+
     fn uv_curve_to_3d(
         &self,
         uv_curve: &Curve2D,

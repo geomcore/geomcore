@@ -525,6 +525,14 @@ def test_extrema_and_discretizations_are_sequences():
     planar = Circle2D(Point2D(0.0, 0.0), 1.0)
     pieces = TrimmedCurve2D(planar, 0.0, 1.0).discretize(0.01)
     assert list(pieces) == pieces.points and pieces[1:3] == pieces.points[1:3]
+    for points in (discretization, pieces):
+        count = len(points)
+        assert [points[i] for i in range(-count, count)] == points.points * 2
+        for outside in (count, -count - 1):
+            with pytest.raises(IndexError):
+                points[outside]
+        with pytest.raises(TypeError):
+            points["0"]
 
 
 def test_curves_and_surfaces_have_deterministic_reprs():

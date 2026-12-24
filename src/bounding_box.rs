@@ -7,7 +7,7 @@ mod curves_2d;
 mod surfaces;
 mod tight;
 
-pub(crate) use surfaces::tight_patch_box;
+pub(crate) use surfaces::{patch_box, tight_patch_box};
 
 pub(crate) use curves::{
     BoundingBoxOf, box_through, hyperbola_box, parabola_box, sampled_box, spline_box,

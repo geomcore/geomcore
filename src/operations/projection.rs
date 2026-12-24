@@ -212,10 +212,35 @@ pub(crate) fn grows(rate: f64, size: f64) -> bool {
 }
 
 /// Whether the distance from a point grows from an end of a curve into it,
-/// given `offset`, from the point to the end, and `inward`, the curve's
-/// derivative there turned to point into the curve.
-pub(crate) fn grows_inward<V: VectorOperations>(offset: V, inward: V) -> bool {
-    grows(offset.dot(inward), offset.magnitude() * inward.magnitude())
+/// given `offset`, from the point to the end, `inward`, the curve's
+/// derivative there turned to point into the curve, and its second
+/// derivative. The second decides at a stationary end, where an arc that
+/// starts at its farthest point is as flat as one that starts at its
+/// nearest.
+pub(crate) fn grows_inward<V: VectorOperations>(
+    offset: V,
+    inward: V,
+    second: impl FnOnce() -> V,
+) -> bool {
+    let rate = offset.dot(inward);
+    let rounding = FLAT * offset.magnitude() * inward.magnitude();
+    if rate.abs() > rounding {
+        rate > 0.0
+    } else {
+        is_distance_minimum(offset, inward, second())
+    }
+}
+
+/// Which ends of a bounded curve are minima of the distance, given at the
+/// first and at the last end whether it grows from there into the curve.
+/// The ends of a closed curve are one point: it is a minimum where the
+/// distance grows both ways, and it is given once, as the first end.
+pub(crate) fn end_minima(grows: [bool; 2], closed: impl FnOnce() -> bool) -> [bool; 2] {
+    match grows {
+        [false, false] => grows,
+        [first, last] if closed() => [first && last, false],
+        _ => grows,
+    }
 }
 
 #[cfg(test)]

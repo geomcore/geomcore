@@ -265,6 +265,7 @@ impl BoundaryCurve {
             sample,
             tangent,
             parameters,
+            gap: foot.point - sample.point,
             shifts: pair.parameter_shifts(parameters, tangent, tol),
         }
     }
@@ -304,6 +305,7 @@ impl BoundaryCurve {
                     (to.parameters, &to.shifts),
                     span,
                     hermite,
+                    [Vector::ZERO, (from.gap + to.gap) * 0.5],
                     tol,
                 ) <= 1.0
             };
@@ -374,6 +376,8 @@ struct Placed {
     sample: Sample,
     tangent: Vector,
     parameters: [f64; 4],
+    /// From the sample to the second surface.
+    gap: Vector,
     shifts: ParameterShifts,
 }
 

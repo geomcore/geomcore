@@ -16,6 +16,8 @@ the Python distribution are versioned in lockstep.
   two trimmed curves already gave (#570).
 - `SurfaceProjection.signed_distance` in Python reads the side with the
   tolerance the point was projected with, not the default one (#569).
+- The Python wheels are built with link-time optimization: calls from
+  Python take 2 to 27% less time, the short ones gaining most.
 
 ### Fixed
 
@@ -37,10 +39,88 @@ the Python distribution are versioned in lockstep.
   patch (#567).
 - A contact at the seam of a closed curve or surface came back twice
   (#568).
+- The distance extrema of a closed curve or surface that has no period (a
+  whole turn of a circle, a clamped spline whose ends meet) gave the
+  minimum at its seam twice, or gave the seam as a minimum where the
+  distance falls on across it (#575).
+- The closest point on the boundary of a trimmed surface could be another
+  than the closest where a side has many features (#576).
+- A flat arc far from the origin was taken for a line by the curve extrema,
+  which lost its crossings, as did `intersect_curve_curve` (#577).
+- A corner of a periodic B-spline was not seen by `offset`,
+  `uv_curve_to_3d_within` and `curve_3d_to_uv_within` in a range across the
+  spline's seam: the offset came back smooth there (#578).
+- A bounded patch of an offset surface has a bounding box, also when the
+  surface itself is unbounded (#579).
+- `extrema` from a point gave the farthest point as a minimum where it lies
+  at a knot of a B-spline or at an end of a bounded curve; a periodic
+  B-spline evaluated at NaN gave its first point (#580).
+- A plane through the axis of a nearly flat cone, as a revolution surface,
+  gives both of its generators (#581).
 - Surfaces answer some queries as curves do (#569): a surface trimmed to a
   whole turn is closed; its continuity is that of the part it keeps;
   projecting a point that is not a number onto a B-spline surface gives an
   undefined projection; a point on the seam has the parameter 0, not 2π.
+- A curve that crosses a surface twice close together could lose a
+  crossing, and the answer said it was complete: a piece of a long curve
+  was settled by a hit near it even where the curve leaves the surface
+  between the two (#583).
+- `BSplineCurve::interpolate` refuses points whose parameters come out
+  equal, as the surface fit does, where it gave a singular system (#584).
+- The line of two planes keeps its accuracy far from the origin: two planes
+  1.2e-5 rad apart, 2e7 from it, gave a line 2e-4 off both (#585).
+- Two equal cylinders whose axes meet at a small angle are recognised, and
+  give their two ellipses instead of marched curves. The conics around a
+  common sphere, the touching point of two cylinders and the crossing of
+  two lines are more precise at such an angle too (#586).
+- A parallel circle tilted within the tolerance has its line on a surface
+  of revolution, as on a cylinder, a cone or a torus (#587).
+- A meridian arc beside a pole of a large sphere was refused as off the
+  sphere (#588).
+- Two coplanar faces turned by an angle are compared exactly: long narrow
+  ones that cross were reported apart, and complete. Where they only touch
+  the corner is a contact point. On other surfaces whose parameters do not
+  correspond, an overlap that is not found is reported `Sampled` (#589).
+- Two cylinders whose axes are between 1e-5 and 4e-4 rad apart keep their
+  closed form, in 4 ms where the numeric search took 110 (#590).
+- So does a small sphere on a very wide cylinder or cone (#591).
+- `Discretization[i]` in Python reads one point, where it built them all
+  (#592).
+- Two segments end to end, as a straight edge split at a vertex whose
+  coordinates were rounded, could lose the vertex they share, and the
+  answer said it was complete: 18% of random splits, in space and in the
+  plane. The two parameters of a crossing of nearly parallel lines in the
+  plane are of one point, as in space (#593).
+- The offset of a surface closed with a corner at its seam is open there:
+  its borders part, and the distance extrema crossed from one to the other
+  as if they met (#594).
+- A segment or an arc whose end lies on a plane, a cylinder, a cone, a
+  sphere or a torus, or on a line, a circle or an ellipse, meets it
+  there. With coordinates rounded to 7 decimals, 11 to 14% of such ends on
+  a surface and 4 to 5% of those between an arc and a curve were lost, and
+  the answer said it was complete (#595).
+- Two conics in different planes that pass within the tolerance of each
+  other next to the start of a circle or an ellipse lost that hit, and the
+  answer said it was complete (#596).
+- Projecting a point beside the end of a trimmed curve could give NaN, at
+  the default tolerance: 3 to 14% of points standing 1e-9 or 1e-6 off a
+  segment, an arc or any other piece at its end. On a B-spline piece
+  another 5 to 9% came back farther than the end. `extrema` missed the end
+  too (#597).
+- A point a rounding before the start of a piece of a closed curve was
+  read as outside it (#597).
+- Two faces that share an edge at a small angle, or join smoothly, could
+  come back apart, and the answer said it was complete. With coordinates
+  rounded to 7 decimals this lost the edge of a cylinder and the
+  hemisphere or fillet torus that continues it every time, of a fillet
+  and its plane half the time, and of two plane faces at 5 degrees three
+  times in four. The shared edge is now given, marked tangent (#598).
+- A segment or an arc ending on the edge of a trimmed surface meets it
+  there. With the vertex rounded to 7 decimals, 3 to 7% were lost, and the
+  answer said it was complete (#599).
+- Two B-spline faces sharing an edge within the tolerance, but not
+  exactly, took 20 to 45 seconds and gave a curve of millions of poles.
+  They now take milliseconds (#600).
 
 ## [0.56.0] - 2026-12-24
 

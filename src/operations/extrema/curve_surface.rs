@@ -1,7 +1,10 @@
 //! The local minima of the distance between a curve and a surface
 //! ([`CurveSurfaceExtrema`]).
 
-use crate::operations::search_domain::curve_domain;
+use crate::operations::search_domain::{
+    curve_domain, curve_minimum_holds_at_seam, curve_way, surface_minimum_holds_at_seams,
+    surface_ways,
+};
 use std::cell::OnceCell;
 use std::f64::consts::TAU;
 use std::ops::Deref;
@@ -606,7 +609,17 @@ impl<C: ParametricCurve, S: ParametricSurface> Search<'_, C, S> {
                 });
             holds_off_focus(extremum.distance, probes, self.tol)
         };
-        (finite && along_curve && on_surface && holds)
+        let at_seams = || {
+            let e = &extremum;
+            curve_minimum_holds_at_seam(self.curve, t, e.surface_point, self.tol)
+                && surface_minimum_holds_at_seams(
+                    self.surface,
+                    e.surface_parameter_array(),
+                    e.curve_point,
+                    self.tol,
+                )
+        };
+        (finite && along_curve && on_surface && holds && at_seams())
             .then(|| self.closed(&extremum).unwrap_or(extremum))
     }
 
@@ -655,16 +668,14 @@ impl<C: ParametricCurve, S: ParametricSurface> Search<'_, C, S> {
     /// so they are merged once both are moved to it.
     fn walks_on_surface_to(&self, p: &CurveSurfaceExtremum, q: &CurveSurfaceExtremum) -> bool {
         let (from, to) = (p.surface_parameter_array(), q.surface_parameter_array());
-        let way = [0, 1].map(|i| self.surface_domains[i].step(from[i], to[i]));
+        let [u, v] = surface_ways(self.surface, from, to, self.tol);
         let mut warm = p.curve_parameter;
         let mut last = p.curve_point;
         let no_ridge = one_basin(
             p.distance,
             q.distance,
             |f| {
-                let on_surface = self
-                    .surface
-                    .point_at(from[0] + f * way[0], from[1] + f * way[1]);
+                let on_surface = self.surface.point_at(u.at(f), v.at(f));
                 let (t, on_curve) = closest_from(self.curve, self.curve_domain, on_surface, warm);
                 (warm, last) = (t, on_curve);
                 on_curve.distance(on_surface)
@@ -672,7 +683,7 @@ impl<C: ParametricCurve, S: ParametricSurface> Search<'_, C, S> {
             self.tol,
         );
         no_ridge && {
-            let end = self.surface.point_at(from[0] + way[0], from[1] + way[1]);
+            let end = self.surface.point_at(u.at(1.0), v.at(1.0));
             let (_, on_curve) = closest_from(self.curve, self.curve_domain, end, warm);
             last = on_curve;
             last.distance(q.curve_point) <= self.tol.confusion
@@ -682,19 +693,15 @@ impl<C: ParametricCurve, S: ParametricSurface> Search<'_, C, S> {
     /// Whether no ridge parts `p` from `q` along the straight way in the
     /// parameters of both shapes, each periodic one the shorter way round.
     fn straight_between(&self, p: &CurveSurfaceExtremum, q: &CurveSurfaceExtremum) -> bool {
-        let dt = self.curve_domain.step(p.curve_parameter, q.curve_parameter);
+        let along = curve_way(self.curve, p.curve_parameter, q.curve_parameter, self.tol);
         let (from, to) = (p.surface_parameter_array(), q.surface_parameter_array());
-        let way = [0, 1].map(|i| self.surface_domains[i].step(from[i], to[i]));
+        let [u, v] = surface_ways(self.surface, from, to, self.tol);
         one_basin(
             p.distance,
             q.distance,
             |f| {
-                let on_surface = self
-                    .surface
-                    .point_at(from[0] + f * way[0], from[1] + f * way[1]);
-                self.curve
-                    .point_at(p.curve_parameter + f * dt)
-                    .distance(on_surface)
+                let on_surface = self.surface.point_at(u.at(f), v.at(f));
+                self.curve.point_at(along.at(f)).distance(on_surface)
             },
             self.tol,
         )
@@ -702,11 +709,11 @@ impl<C: ParametricCurve, S: ParametricSurface> Search<'_, C, S> {
 
     /// Whether the walk from `p` to `q` stays in one basin and arrives.
     fn walks_to(&self, p: &CurveSurfaceExtremum, q: &CurveSurfaceExtremum) -> bool {
-        let dt = self.curve_domain.step(p.curve_parameter, q.curve_parameter);
+        let along = curve_way(self.curve, p.curve_parameter, q.curve_parameter, self.tol);
         let mut feet = Carried::new(
             self.surface,
             self.surface_domains,
-            |f| self.curve.point_at(p.curve_parameter + f * dt),
+            |f| self.curve.point_at(along.at(f)),
             p.surface_parameter_array(),
             p.curve_point.distance(q.curve_point),
             self.scale,
@@ -716,8 +723,7 @@ impl<C: ParametricCurve, S: ParametricSurface> Search<'_, C, S> {
             q.distance,
             |f| {
                 let foot = feet.foot_at(f);
-                foot.point
-                    .distance(self.curve.point_at(p.curve_parameter + f * dt))
+                foot.point.distance(self.curve.point_at(along.at(f)))
             },
             self.tol,
         );

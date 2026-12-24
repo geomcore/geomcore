@@ -86,7 +86,11 @@ fn curve_on_revolution(
     let samples = sample_parameters(curve);
     let along = surface.axis().direction();
     let parallel = match curve {
-        Curve::Circle(circle) if circle.normal().is_parallel(along, tol.angular) => {
+        Curve::Circle(circle)
+            if circle
+                .normal()
+                .is_parallel(along, tol.angular_for_extent(circle.radius())) =>
+        {
             parallel_circle(surface, circle, &samples, tol)
         }
         _ => None,
@@ -232,5 +236,5 @@ fn sample_parameters(curve: &Curve) -> [f64; 7] {
 /// that differs.
 fn close(point: Point, other: Point, tol: Tolerance) -> bool {
     let coordinate = other.x.abs().max(other.y.abs()).max(other.z.abs());
-    point.distance(other) <= tol.confusion.max(16.0 * f64::EPSILON * coordinate)
+    point.distance(other) <= tol.confusion_at(coordinate)
 }

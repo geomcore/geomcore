@@ -266,13 +266,16 @@ pub(crate) fn hyperbola_parameter<F: FrameOperations>(frame: &F, min: f64, p: F:
 ///
 /// A `u` already in `[first, last)` is returned unchanged: just below
 /// `last`, `(first - u) / period` can round to `-1` and the formula would
-/// fold `u` onto `first`, a different span of a periodic B-spline.
+/// fold `u` onto `first`, a different span of a periodic B-spline. NaN
+/// stays NaN.
 pub(crate) fn in_period(u: f64, first: f64, last: f64) -> f64 {
     if (first..last).contains(&u) {
         return u;
     }
     let period = last - first;
-    f64::max(first, u + period * ((first - u) / period).ceil())
+    let wrapped = u + period * ((first - u) / period).ceil();
+    // Not `f64::max`, which would read NaN as `first`.
+    if wrapped < first { first } else { wrapped }
 }
 
 /// The parameter of the point of the ellipse `(a cos t, b sin t)`,

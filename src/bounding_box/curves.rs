@@ -41,6 +41,7 @@ fn lanes<P: TierPoint>(p: P) -> [f64; 4] {
 /// `φ_k + π`. A range of a whole turn reaches both on every axis; a
 /// shorter one only those that fall in it, its other extremes being at
 /// the ends.
+#[inline]
 pub(crate) fn trigonometric_box<P: TierPoint>(
     point_at: impl Fn(f64) -> P,
     center: P,

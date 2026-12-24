@@ -268,7 +268,7 @@ fn keep(found: &mut InlineList<NearestApproach, 2>, place: Place, tol: Tolerance
 fn within_confusion(place: Place, tol: Tolerance) -> Option<NearestApproach> {
     let point = place.p + (place.q - place.p) * 0.5;
     let largest = point.x.abs().max(point.y.abs()).max(point.z.abs());
-    let confusion = tol.confusion.max(POINT_ROUNDING * largest);
+    let confusion = tol.confusion_at(largest);
     (place.squared.sqrt() <= confusion).then_some(NearestApproach {
         first_parameter: place.s,
         second_parameter: place.t,

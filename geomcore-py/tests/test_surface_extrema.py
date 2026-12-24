@@ -134,3 +134,15 @@ def test_anything_else_raises_a_type_error():
         sphere.minimum_distance("sphere")  # type: ignore[call-overload]
     with pytest.raises(TypeError, match="a Point, a 3D curve or a surface, not int"):
         Line(Point.origin(), Vector.unit_x()).extrema(3)  # type: ignore[call-overload]
+
+
+def test_a_whole_turn_of_a_circle_has_the_minima_of_the_circle():
+    circle = Circle(Point.origin(), Vector(0.0, 0.0, 1.0), 2.0)
+    whole = TrimmedCurve(circle, *circle.bounds())
+    seam = circle.point_at(0.0)
+    sphere = Sphere(Point(3.0 * seam.x, 3.0 * seam.y, 0.0), 1.0)
+    line = Line(Point(3.0 * seam.x, 3.0 * seam.y, 0.0), Vector(0.0, 0.0, 1.0))
+    for other in (sphere, line):
+        (minimum,) = circle.extrema(other).minima
+        (trimmed,) = whole.extrema(other).minima
+        assert trimmed.distance == pytest.approx(minimum.distance)
