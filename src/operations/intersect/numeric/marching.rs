@@ -90,8 +90,15 @@ use tracer::{Cut, Trace, Tracer, chord_deviation};
 /// intersection far from the parameter origin is found. Seeds landing on
 /// the same point (a sphere's pole, a cone's apex) are traced from once.
 ///
-/// Otherwise (a torus against a torus, or a surface defined outside the
-/// crate) seeds come from both parameter grids (unbounded
+/// A plane, cylinder or cone against a swept surface of a bounded profile
+/// is seeded the same way: from 24 iso-curves of the swept surface, the
+/// rulings of an extrusion or the circles of a surface of revolution, met
+/// in closed form; and, for the curves running along those, from 12 of
+/// the elementary side, a plane's lines each way or the circles of a
+/// cylinder or cone, met by the search by pieces.
+///
+/// Otherwise (a torus against a torus, any other pair with a swept
+/// surface, or a surface defined outside the crate) seeds come from both parameter grids (unbounded
 /// directions sampled over a window read from the other surface, see
 /// [`seed_window`](seeding::seed_window)): the samples where the distance to
 /// the other surface is a local minimum are converged onto the

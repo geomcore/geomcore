@@ -37,6 +37,14 @@ Marching stays sampled (ADR 0007): the extremum and patch-pair seeds add loops, 
 
 The curve side (`HullCurve`, `hull_curve`) stays in `pairs_with_bspline.rs`. It maps one parameter, restricts a trimmed curve to the part among the other's control points, and serves the curve–curve searches as well, which never meet a surface; folding it into `SurfacePatches` would make one module of two halves with no shared caller. It shares the angle mapping (`nearest`, `settle`) and the cover helpers (`grown`, `reach`), which move to `surface_patches.rs`, and its map back of hits becomes one method like the surface's.
 
+## Amended: swept surfaces against elementary shapes (#613)
+
+**An elementary curve against a swept surface goes through the hull search too.** The curve searches took a pair only when one side was a B-spline, so a circle against an extrusion was sampled although both sides convert exactly. The curve is converted over the part of it that can reach the surface, and the surface over the box of that part. A line along an extrusion's direction inside its prism, and an unbounded profile, keep the sampled search: neither has a bounded part to convert. So does a curve lying on the surface, read from five of its points, as an edge lies on its face: the halving never separates the two, and took ten times the samples to report the same overlap. Over random circles, arcs and segments the pairs take a third of the time of the sampled search, and their answers are complete.
+
+**A plane, cylinder or cone against a swept surface seeds from iso-curves of both, not from the parameter grids.** A grid keeps the local minima of the distance, and a curve running along an extrusion's rulings may have none of its own. The rulings of an extrusion and the circles of a surface of revolution are elementary, so they meet the elementary side in closed form, 24 of them; the curves they do not cross run along them, and are crossed by 12 lines each way of a plane or 12 circles of a cylinder or cone. Of 40,876 random pairs with a swept surface, made to meet at a known point, 5 miss the curve through it where 21 did. A plane, cylinder or cone against a surface of revolution takes about half the time it took; a cylinder or cone against an extrusion takes 1.7 times as long, for the curves it used to lose.
+
+Tried on the same pairs and left out: the elementary side's rulings as well, which found nothing more; the swept surface's iso-curves added to the grids, which found few of the lost curves, since those run along them; and iso-curves in place of the grids against a sphere, a torus, a B-spline or another swept surface, which cost up to twice as much or lost curves the grids find.
+
 ## Considered options
 
 - **Searching the patch pairs before tracing anything** (as for two B-splines): rejected. The search then halves every pair along the curves the iso-curves and grids find anyway, down to flatness: twice the seeding cost of a plane cutting a torus.

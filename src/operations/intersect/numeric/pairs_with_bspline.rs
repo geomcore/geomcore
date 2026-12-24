@@ -254,11 +254,17 @@ where
     }
 }
 
+/// Where along its range a curve is tested for lying on a surface: uneven
+/// fractions, which the crossings of a symmetric pair do not fall on.
+const LYING_SAMPLES: [f64; 5] = [0.43, 0.07, 0.91, 0.26, 0.68];
+
 /// [`curve_surface`] of an elementary curve with a swept surface, both
 /// converted: the curve over the part of it that can reach the surface,
 /// and the surface over the box of that part. `None` when that part is
-/// unbounded: a line along an extrusion's direction inside its prism, or
-/// an unbounded profile.
+/// unbounded (a line along an extrusion's direction inside its prism, or
+/// an unbounded profile), and when the curve lies on the surface, as an
+/// edge does on its face: halving would never separate them, and costs
+/// ten times the samples that find the overlap.
 fn elementary_curve_swept_surface<C, S>(
     curve: &C,
     surface: &S,
@@ -283,6 +289,14 @@ where
     let Hull::Curve(hull) = hull else {
         return Some(CurveSurfaceHits::complete(Vec::new()));
     };
+    let (start, end) = (hull.range.start(), hull.range.end());
+    let lies_on = LYING_SAMPLES.iter().all(|fraction| {
+        let point = curve.point_at(start + (end - start) * fraction);
+        surface.project_point(point, tol).distance <= tol.confusion
+    });
+    if lies_on {
+        return None;
+    }
     let cover = || Some(grown(&curve_box(&hull.bspline), tol));
     let patches = SurfacePatches::new(surface, cover)?;
     let mut hits = patches
