@@ -123,6 +123,7 @@ pub(crate) fn torus_normal(
 // ---- plane ----
 
 /// Evaluates the plane in `frame` at `(u, v)`: `origin + u*x_dir + v*y_dir`.
+#[inline]
 pub(crate) fn plane_d0(frame: &Frame, u: f64, v: f64) -> Point {
     frame.point_at(u, v, 0.0)
 }

@@ -32,6 +32,6 @@ pub(crate) use equation::{
 };
 pub(crate) use poly::{RealRoot, real_roots};
 pub(crate) use solve::{
-    brent_minimum, newton_3d, newton_min_1d, newton_min_2d, polish_root, solve_2x2, solve_3x3,
-    solve_4x4,
+    brent_minimum, brent_minimum_until, newton_3d, newton_min_1d, newton_min_2d, polish_root,
+    solve_2x2, solve_3x3, solve_4x4,
 };

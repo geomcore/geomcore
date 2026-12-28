@@ -8,7 +8,9 @@
 //!   angular bound (`Direction::is_perpendicular`,
 //!   `Vector::is_perpendicular`);
 //! - the part of `v` across `d` as `v - d * v.dot(d)`
-//!   (`Vector::component_perpendicular_to`).
+//!   (`Vector::component_perpendicular_to`);
+//! - a golden-section search for a least value (`brent_minimum`, which
+//!   takes fewer evaluations).
 //!
 //! The check reads one line at a time, so it catches the copies as they are
 //! usually written, not every way of spelling them.
@@ -61,6 +63,9 @@ fn hand_written_predicate(line: &str) -> Option<&'static str> {
             "a perpendicular test: use Direction::is_perpendicular or Vector::is_perpendicular",
         );
     }
+    if line.contains("5f64.sqrt() - 1.0") || line.contains("5.0_f64.sqrt() - 1.0") {
+        return Some("a golden-section search: use brent_minimum");
+    }
     for (at, _) in line.match_indices(".dot(") {
         let vector = identifier_before(line, at);
         let argument = &line[at + ".dot(".len()..];
@@ -84,6 +89,7 @@ fn the_check_recognises_each_copy() {
     assert!(hand_written_predicate("if a.cross(b).magnitude() > tol.angular {").is_some());
     assert!(hand_written_predicate("x.dot(y).abs() <= tol.angular").is_some());
     assert!(hand_written_predicate("let p = w - a1 * w.dot(a1);").is_some());
+    assert!(hand_written_predicate("let ratio = 0.5 * (5.0_f64.sqrt() - 1.0);").is_some());
     assert!(hand_written_predicate("let p = w.component_perpendicular_to(a1);").is_none());
     assert!(hand_written_predicate("if !a.is_parallel(b, tol.angular) {").is_none());
 }

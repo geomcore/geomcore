@@ -20,6 +20,7 @@
 
 use crate::geometry::curves::ParametricCurve;
 use crate::geometry::surfaces::ParametricSurface;
+use crate::math::numeric::brent_minimum;
 use crate::operations::intersect::numeric::curve_curve::{distinct_contacts, grazing_multiplicity};
 use crate::operations::intersect::results::completeness::{meet, merged};
 use crate::operations::intersect::{
@@ -44,9 +45,6 @@ const UNBOUNDED_DOUBLINGS: usize = 64;
 /// Newton iterations following a point of the first curve onto the
 /// second.
 const FOOT_ITERATIONS: usize = 30;
-
-/// Golden-section steps locating the closest approach within a contact.
-const CLOSEST_APPROACH_STEPS: usize = 60;
 
 /// Joins the hits and regions of a numeric curve-surface search into the
 /// curve's runs lying on the surface (see the module documentation).
@@ -450,21 +448,11 @@ impl<A: ParametricCurve, B: ParametricCurve> Follower<'_, A, B> {
             .collect();
         let best = (0..=RUN_SAMPLES)
             .min_by(|&i, &j| distance_at(samples[i]).total_cmp(&distance_at(samples[j])))?;
-        let (mut lo, mut hi) = (
+        let (lo, hi) = (
             samples[best.saturating_sub(1)],
             samples[(best + 1).min(RUN_SAMPLES)],
         );
-        let golden = (5f64.sqrt() - 1.0) / 2.0;
-        for _ in 0..CLOSEST_APPROACH_STEPS {
-            let inner_low = hi - golden * (hi - lo);
-            let inner_high = lo + golden * (hi - lo);
-            if distance_at(inner_low) < distance_at(inner_high) {
-                hi = inner_high;
-            } else {
-                lo = inner_low;
-            }
-        }
-        let t = 0.5 * (lo + hi);
+        let t = brent_minimum(distance_at, lo, hi, 4.0 * f64::EPSILON);
         let (s, distance) = self.nearest_foot(t)?;
         if distance > self.tol.confusion {
             return None;

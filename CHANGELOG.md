@@ -9,6 +9,16 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+### Changed
+
+- Curves that touch or nearly touch are placed at their closest approach in
+  fewer steps: four hand-written golden-section searches are now the one
+  minimiser the other searches use. A B-spline curve touching an arc, or a
+  segment touching an arc of an ellipse, is intersected about 5 % faster.
+  The hits and their distances are the same to within rounding; along a
+  contact so flat that the distance does not change, a hit's parameter can
+  move.
+
 ## [0.58.0] - 2026-12-28
 
 ### Added
