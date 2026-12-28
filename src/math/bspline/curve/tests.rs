@@ -719,3 +719,25 @@ fn replay_case(case: &Value) {
         }
     }
 }
+
+#[test]
+fn test_a_tiled_knot_is_a_whole_number_of_periods_from_its_block() {
+    let block = [1.0, 1.0, 2.0, 3.5];
+    assert_eq!(tiled_knot(&block, 4.0, 2), 2.0);
+    assert_eq!(tiled_knot(&block, 4.0, 4), 5.0);
+    assert_eq!(tiled_knot(&block, 4.0, 11), 11.5);
+    assert_eq!(tiled_knot(&block, 4.0, -1), -0.5);
+    assert_eq!(tiled_knot(&block, 4.0, -8), -7.0);
+}
+
+/// `0.3 + (0.9 - 0.3)` misses `0.9` by a rounding: the end knot is read
+/// from the flat knots, not computed.
+#[test]
+fn test_a_tiled_flat_knot_at_the_end_is_the_end() {
+    let flat = [0.3, 0.3, 0.5, 0.9, 0.9];
+    assert_ne!(tiled_knot(&flat[..3], 0.9 - 0.3, 3), 0.9);
+    assert_eq!(tiled_flat_knot(&flat, 3, 3), 0.9);
+    assert_eq!(tiled_flat_knot(&flat, 3, 4), 0.9);
+    assert_eq!(tiled_flat_knot(&flat, 3, 5), 0.5 + (0.9 - 0.3));
+    assert_eq!(tiled_flat_knot(&flat, 3, -1), 0.5 - (0.9 - 0.3));
+}

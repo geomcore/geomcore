@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 
 use super::{Count, Lanes, One, Pole, Source};
-use crate::math::bspline::curve::{KnotVector, LARGE};
+use crate::math::bspline::curve::{KnotVector, LARGE, tiled_flat_knot};
 
 /// The Bézier pieces of `knots` and its poles over its range, a periodic
 /// direction's from its lower bound: the knots at which pieces meet (see
@@ -108,22 +108,10 @@ impl<'a, P: Pole> Walker<'a, P> {
 /// wrapped.
 fn unroll(knots: &KnotVector) -> Vec<f64> {
     let (p, n, flat) = (knots.degree(), knots.pole_count(), knots.flat());
-    let (first, last) = knots.bounds();
-    let period = last - first;
     let seam = knots.multiplicities()[0] as isize;
-    // Flat knot `j` of the period tiled endlessly, as the evaluator sees
-    // it; one period is `flat` without its trailing seam run.
-    let tiled = |j: isize| {
-        let (k, shift) = (j.rem_euclid(n as isize) as usize, j.div_euclid(n as isize));
-        match shift {
-            0 => flat[k],
-            1 if flat[k] == first => last,
-            _ => flat[k] + period * shift as f64,
-        }
-    };
     let start = seam - 1 - p as isize;
     (0..n + 2 * p + 1 - seam as usize + 1)
-        .map(|i| tiled(start + i as isize))
+        .map(|i| tiled_flat_knot(flat, n, start + i as isize))
         .collect()
 }
 

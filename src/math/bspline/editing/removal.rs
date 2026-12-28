@@ -4,7 +4,7 @@
 //! over measures how far the shape moves.
 
 use super::{Edited, Kept, Lanes, Pole, PolePoint, Source, Weighted, from_homogeneous};
-use crate::math::bspline::curve::{KnotVector, MAX_DEGREE};
+use crate::math::bspline::curve::{KnotVector, MAX_DEGREE, tiled_knot};
 use crate::math::bspline::errors::KnotRemovalError;
 
 /// A direction with knots removed, its poles and weights laid out as the
@@ -307,8 +307,7 @@ impl<P: Pole> Removal<P> {
     #[inline]
     fn knot(&self, k: isize) -> f64 {
         if self.periodic {
-            let n = self.n as isize;
-            self.flat[k.rem_euclid(n) as usize] + (self.last - self.first) * k.div_euclid(n) as f64
+            tiled_knot(&self.flat[..self.n], self.last - self.first, k)
         } else {
             self.flat[k as usize]
         }

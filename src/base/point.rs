@@ -227,6 +227,13 @@ impl Point {
     pub fn is_finite(self) -> bool {
         self.x.is_finite() && self.y.is_finite() && self.z.is_finite()
     }
+
+    /// The largest coordinate in absolute value: how far from the origin
+    /// the point's coordinates round.
+    #[inline]
+    pub(crate) fn largest_coordinate(self) -> f64 {
+        self.x.abs().max(self.y.abs()).max(self.z.abs())
+    }
 }
 
 // Point + Vector -> Point

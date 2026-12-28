@@ -21,7 +21,7 @@ pub(crate) use cutting::{
 pub(crate) use elevation::Elevation;
 pub(crate) use removal::{check_removal, remove_knots};
 
-use super::curve::{KnotVector, LARGE};
+use super::curve::{KnotVector, LARGE, tiled_knot};
 use crate::base::pole::{HomogeneousPole, Pole, PolePoint};
 use crate::math::bspline::errors::KnotInsertionError;
 
@@ -976,10 +976,7 @@ fn refine_periodic<S: Source>(
     let new_seam = seam + x.iter().take_while(|&&k| k == first).count();
     let (n, new_n) = (flat.len() - seam, new_flat.len() - new_seam);
     let (block, new_block) = (&flat[..n], &new_flat[..new_n]);
-    let tiled = |block: &[f64], k: isize| {
-        let len = block.len() as isize;
-        block[k.rem_euclid(len) as usize] + period * k.div_euclid(len) as f64
-    };
+    let tiled = |block: &[f64], k: isize| tiled_knot(block, period, k);
     let p = degree as isize;
     // Tiled index of the knot starting the first new pole's support.
     let new_start = new_seam as isize - p - 1;

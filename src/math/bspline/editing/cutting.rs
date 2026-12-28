@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use super::{HomogeneousPole, Lanes, Pole, PolePoint, Source, Weighted, refine, spans};
-use crate::math::bspline::curve::KnotVector;
+use crate::math::bspline::curve::{KnotVector, tiled_flat_knot};
 use crate::math::bspline::errors::BSplineSplitError;
 use crate::math::parameter_range::whole_turns;
 
@@ -334,10 +334,7 @@ fn stretch_knots(direction: &KnotVector, a: f64, b: f64) -> (Cow<'_, [f64]>, isi
     let (block, first) = (&flat[..n], flat[0]);
     let period = flat[flat.len() - 1] - first;
     let len = n as isize;
-    let knot = |t: isize| match flat.get(t as usize) {
-        Some(&k) if t >= 0 => k,
-        _ => block[t.rem_euclid(len) as usize] + period * t.div_euclid(len) as f64,
-    };
+    let knot = |t: isize| tiled_flat_knot(flat, n, t);
     // The last tiled index whose knot is at or below (`strict`: below) `x`,
     // from a guess corrected for rounding.
     let last_index = |x: f64, strict: bool| {

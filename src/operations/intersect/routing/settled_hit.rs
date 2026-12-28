@@ -25,9 +25,7 @@ const BRACKET_STEPS: u32 = 64;
 /// curve is not resolved.
 #[inline]
 pub(super) fn point_confusion<P: CurveTier>(point: P, tol: Tolerance) -> f64 {
-    let point = point.embedded();
-    let largest = point.x.abs().max(point.y.abs()).max(point.z.abs());
-    tol.confusion_at(largest)
+    tol.confusion_at(point.embedded().largest_coordinate())
 }
 
 /// Whether `point` lies within confusion of both curves' points at the

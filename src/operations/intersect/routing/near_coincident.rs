@@ -291,10 +291,7 @@ where
     B: CurveBasis<P>,
 {
     let period = second.cycle_length();
-    let largest = |point: P| {
-        let point = point.embedded();
-        point.x.abs().max(point.y.abs()).max(point.z.abs())
-    };
+    let largest = |point: P| point.embedded().largest_coordinate();
     // The distance at `s`, the foot's parameter, and whether it is within
     // confusion.
     let gap = |s: f64| {

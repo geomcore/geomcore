@@ -1342,7 +1342,7 @@ pub(crate) fn curve_size<C: ParametricCurve>(curve: &C, dom: ParameterDomain) ->
 pub(crate) fn coordinate_size<'a>(points: impl IntoIterator<Item = &'a Point>) -> f64 {
     points
         .into_iter()
-        .map(|p| p.x.abs().max(p.y.abs()).max(p.z.abs()))
+        .map(|p| p.largest_coordinate())
         .fold(0.0, f64::max)
 }
 

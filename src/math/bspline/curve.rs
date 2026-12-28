@@ -78,6 +78,25 @@ impl PartialEq for KnotVector {
     }
 }
 
+/// Knot `k` of a period's knots `block` repeated endlessly every `period`:
+/// `block[k]` inside the block, a whole number of periods on elsewhere.
+#[inline(always)]
+pub(crate) fn tiled_knot(block: &[f64], period: f64, k: isize) -> f64 {
+    let len = block.len() as isize;
+    block[k.rem_euclid(len) as usize] + period * k.div_euclid(len) as f64
+}
+
+/// Flat knot `k` of a periodic direction of `n` poles repeated endlessly
+/// (see [`tiled_knot`]): one period is `flat` without its trailing seam
+/// run. A knot of `flat` is itself, the end included, which the first knot
+/// plus the period can miss by a rounding.
+pub(crate) fn tiled_flat_knot(flat: &[f64], n: usize, k: isize) -> f64 {
+    usize::try_from(k)
+        .ok()
+        .and_then(|k| flat.get(k).copied())
+        .unwrap_or_else(|| tiled_knot(&flat[..n], flat[flat.len() - 1] - flat[0], k))
+}
+
 impl KnotVector {
     /// A direction for `pole_count` poles, validated by
     /// [`validate_direction`].
@@ -532,11 +551,7 @@ impl KnotVector {
         let (first, last) = self.bounds();
         let period = last - first;
         let block = &self.flat[..self.pole_count];
-        let len = block.len() as isize;
-        let knot = |offset: isize| {
-            let k = local as isize + offset;
-            block[k.rem_euclid(len) as usize] + period * k.div_euclid(len) as f64
-        };
+        let knot = |offset: isize| tiled_knot(block, period, local as isize + offset);
         for j in 1..=self.degree {
             left[j] = u - knot(1 - j as isize);
             right[j] = knot(j as isize) - u;

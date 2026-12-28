@@ -698,8 +698,9 @@ const GAP_STEPS: usize = 12;
 /// closing the gap across it. The floor is the rounding of `r` times the
 /// length of the derivative (ADR 0051, rule 2).
 pub(crate) fn above_rounding(rate: f64, point: Point, other: Point, derivative: Vector) -> f64 {
-    let size = |p: Point| p.x.abs().max(p.y.abs()).max(p.z.abs());
-    let rounding = f64::EPSILON * (size(point) + size(other)) * derivative.magnitude();
+    let rounding = f64::EPSILON
+        * (point.largest_coordinate() + other.largest_coordinate())
+        * derivative.magnitude();
     if rate.abs() <= rounding { 0.0 } else { rate }
 }
 

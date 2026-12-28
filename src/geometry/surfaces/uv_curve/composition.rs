@@ -728,9 +728,10 @@ fn joined(
     if interior.is_empty() {
         return Ok(spline);
     }
-    let size = spline.poles().iter().fold(0.0_f64, |size, pole| {
-        size.max(pole.x.abs()).max(pole.y.abs()).max(pole.z.abs())
-    });
+    let size = spline
+        .poles()
+        .iter()
+        .fold(0.0_f64, |size, pole| size.max(pole.largest_coordinate()));
     Ok(match spline.remove_knots(&interior, ROUNDING * size) {
         Ok((removed, _)) => removed,
         Err(_) => spline,

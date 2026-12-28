@@ -18,12 +18,12 @@
 //! that is not affine in the surface's, as a circle on a rational surface
 //! does, is [`Curve3DToUvError::NotAnalytic`].
 
-use super::Curve3DToUvError;
+use super::{Curve3DToUvError, close};
 use crate::geometry::curves::{
     BSplineCurve2D, Curve, Curve2D, Line2D, ParametricCurve, ParametricCurve2D,
 };
 use crate::geometry::surfaces::{BSplineSurface, ParametricSurface};
-use crate::{Point, Point2D, Tolerance};
+use crate::{Point2D, Tolerance};
 
 /// The fractions of the range at which the line found is checked against
 /// the curve.
@@ -122,12 +122,4 @@ fn free_ends(
         .chain(moved_to)
         .chain(moved_both)
         .chain(periods)
-}
-
-/// Whether two points are the same within the confusion distance, or a
-/// few ulps of the coordinates where those are larger, as the on-surface
-/// check measures.
-fn close(point: Point, other: Point, tol: Tolerance) -> bool {
-    let coordinate = other.x.abs().max(other.y.abs()).max(other.z.abs());
-    point.distance(other) <= tol.confusion_at(coordinate)
 }

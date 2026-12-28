@@ -7,6 +7,7 @@ use super::pair::{ParameterShifts, SurfacePair, TraceBox, moved};
 use crate::Direction;
 use crate::geometry::curves::fitting::segment_length;
 use crate::geometry::surfaces::{BSplineSurface, ParametricSurface};
+use crate::math::bspline::curve::tiled_knot;
 use crate::math::parameter_range::whole_turns;
 use crate::{Point, Tolerance, Vector};
 
@@ -747,8 +748,7 @@ fn knot(knots: &[f64], periodic: bool, index: i64) -> f64 {
     }
     let first = knots[0];
     let period = knots[knots.len() - 1] - first;
-    let count = knots.len() as i64 - 1;
-    knots[index.rem_euclid(count) as usize] + index.div_euclid(count) as f64 * period
+    tiled_knot(&knots[..knots.len() - 1], period, index as isize)
 }
 
 #[cfg(test)]

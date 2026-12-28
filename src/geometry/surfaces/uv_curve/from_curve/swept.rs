@@ -18,13 +18,13 @@
 //! along the profile in another parameter is not recognized. Every other
 //! curve is [`Curve3DToUvError::NotAnalytic`].
 
-use super::{Curve3DToUvError, OnSurfaceCheck, verify_on_surface_at};
+use super::{Curve3DToUvError, OnSurfaceCheck, close, verify_on_surface_at};
 use crate::geometry::curves::{
     Circle, Curve, Curve2D, Line, Line2D, ParametricCurve, ParametricCurve2D,
 };
 use crate::geometry::surfaces::{ExtrusionSurface, ParametricSurface, RevolutionSurface};
 use crate::math::parameter_range::wrap_angle;
-use crate::{Point, Point2D, Tolerance, Vector2D};
+use crate::{Point2D, Tolerance, Vector2D};
 
 /// The fractions of a bounded curve's range at which a curve is compared
 /// with the profile, and checked on the surface.
@@ -228,13 +228,4 @@ fn sample_parameters(curve: &Curve) -> [f64; 7] {
     } else {
         UNBOUNDED_SAMPLES.map(|t| t.clamp(first, last))
     }
-}
-
-/// Whether two points are the same within the confusion distance, or a
-/// few ulps of the coordinates where those are larger, as
-/// [`verify_on_surface_at`] measures; the checks stop at the first sample
-/// that differs.
-fn close(point: Point, other: Point, tol: Tolerance) -> bool {
-    let coordinate = other.x.abs().max(other.y.abs()).max(other.z.abs());
-    point.distance(other) <= tol.confusion_at(coordinate)
 }

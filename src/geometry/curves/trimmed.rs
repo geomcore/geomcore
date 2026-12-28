@@ -192,8 +192,7 @@ fn restrict<P: TierPoint>(
 /// `tol` with the confusion no finer than the coordinates of `projection`
 /// and of the point it came from resolve.
 fn resolved<P: TierPoint>(projection: &CurveProjection<P>, tol: Tolerance) -> Tolerance {
-    let point = projection.point.embedded();
-    let largest = point.x.abs().max(point.y.abs()).max(point.z.abs());
+    let largest = projection.point.embedded().largest_coordinate();
     Tolerance {
         confusion: tol.confusion_at(largest + projection.distance),
         ..tol
