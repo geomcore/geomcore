@@ -9,11 +9,14 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-28
+
 ### Added
 
 - `PlaneConeIntersection::HyperbolaTouchingBetween`, for a plane that runs
   along a generator of the cone within tolerance between the two branches
-  it cuts (#616).
+  it cuts (#616). Breaking in Rust: a `match` on the enum needs an arm for
+  the new variant.
 
 ### Changed
 
@@ -5016,7 +5019,8 @@ Behaviour, in Rust and Python alike:
 - Golden-fixture validation of all numeric results at 1e-7 tolerance, and
   criterion throughput benchmarks (`docs/benchmarks.md`).
 
-[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.57.1...HEAD
+[Unreleased]: https://github.com/geomcore/geomcore/compare/v0.58.0...HEAD
+[0.58.0]: https://github.com/geomcore/geomcore/compare/v0.57.1...v0.58.0
 [0.57.1]: https://github.com/geomcore/geomcore/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/geomcore/geomcore/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/geomcore/geomcore/compare/v0.55.2...v0.56.0
