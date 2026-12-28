@@ -22,6 +22,20 @@ pub(crate) fn v_domain<S: ParametricSurface + ?Sized>(surface: &S) -> ParameterD
     ParameterRange::new(surface.v_bounds(), surface.v_period()).search_domain()
 }
 
+/// The domain of `curve`, read as one turn where its ends meet, with a
+/// period or without.
+pub(crate) fn curve_turn<C: ParametricCurve + ?Sized>(
+    curve: &C,
+    tol: Tolerance,
+) -> ParameterDomain {
+    let domain = curve_domain(curve);
+    if domain.is_finite() && !domain.is_periodic() && curve.is_closed(tol) {
+        domain.as_a_turn()
+    } else {
+        domain
+    }
+}
+
 /// The way along `curve` from one parameter to another, across its seam
 /// where it is closed and that is shorter.
 pub(crate) fn curve_way<C: ParametricCurve + ?Sized>(

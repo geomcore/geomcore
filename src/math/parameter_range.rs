@@ -137,10 +137,25 @@ pub(crate) fn wrap_angle(angle: f64) -> f64 {
     wrap_into_period(angle, 0.0, std::f64::consts::TAU)
 }
 
-/// `parameter` shifted by whole periods into `[start, start + period)`.
+/// The whole periods between `start` and `parameter`: `0` in `[start,
+/// start + period)`, `1` in the period after it, `-1` in the one before.
 #[inline]
-fn shifted_from_start(parameter: f64, start: f64, period: f64) -> f64 {
-    parameter - period * ((parameter - start) / period).floor()
+pub(crate) fn whole_turns(parameter: f64, start: f64, period: f64) -> f64 {
+    ((parameter - start) / period).floor()
+}
+
+/// `parameter` shifted by whole periods into `[start, start + period)`,
+/// up to rounding: a parameter a hair before `start` can land on the end,
+/// where [`wrap_into_period`] folds it back to `start`.
+#[inline]
+pub(crate) fn shifted_from_start(parameter: f64, start: f64, period: f64) -> f64 {
+    parameter - period * whole_turns(parameter, start, period)
+}
+
+/// `parameter` moved by whole periods to be nearest `target`.
+#[inline]
+pub(crate) fn nearest_turn(parameter: f64, target: f64, period: f64) -> f64 {
+    parameter + period * ((target - parameter) / period).round()
 }
 
 /// The representative of `parameter` in `range`: the parameter itself, or

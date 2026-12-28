@@ -21,13 +21,15 @@
 use crate::geometry::curves::ParametricCurve;
 use crate::geometry::surfaces::ParametricSurface;
 use crate::math::numeric::brent_minimum;
+use crate::math::parameter_domain::ParameterDomain;
+use crate::math::parameter_range::{shifted_from_start, whole_turns};
 use crate::operations::intersect::numeric::curve_curve::{distinct_contacts, grazing_multiplicity};
 use crate::operations::intersect::results::completeness::{meet, merged};
 use crate::operations::intersect::{
     Completeness, CurveCurveHit, CurveCurveOverlap, CurveCurveRegion, CurveSurfaceHit,
     CurveSurfaceOverlap, CurveSurfaceRegion, IncompleteReason,
 };
-use crate::operations::search_domain::curve_domain;
+use crate::operations::search_domain::{curve_domain, curve_turn};
 use crate::{BoundingBox, Point, Tolerance, Vector};
 
 /// Intervals each stretch is cut into to check that the curve lies on the
@@ -158,9 +160,9 @@ where
 
 /// Joins the hits and regions of a numeric curve-curve search into the
 /// runs along which the first curve lies on the second (see the module
-/// documentation). A run whose second range would cross the second
-/// curve's seam, or along which the second curve's parameter does not
-/// move one way, is left as it was found. A result without an
+/// documentation). A run crossing the second curve's seam is one overlap
+/// on each side of it. A run along which the second curve's parameter does
+/// not move one way is left as it was found. A result without an
 /// incomplete region has no run and comes back as it is.
 pub(crate) fn curve_curve_overlaps<A, B>(
     first: &A,
@@ -183,6 +185,8 @@ where
     let mut follower = Follower {
         first,
         second,
+        first_turn: curve_turn(first, tol),
+        second_turn: curve_turn(second, tol),
         known: hits
             .iter()
             .map(|hit| (hit.first_parameter, hit.second_parameter))
@@ -211,9 +215,13 @@ where
             hits = distinct_contacts(first, second, hits, tol);
         }
     }
+    let ends = follower.second_ends();
+    follower.known.extend(&ends);
     let anchors = hits
         .iter()
-        .map(|hit| (hit.first_parameter, hit.first_parameter))
+        .map(|hit| hit.first_parameter)
+        .chain(ends.iter().map(|end| end.0))
+        .map(|t| (t, t))
         .chain(regions.iter().map(|region| region.first_range))
         .collect();
     let runs = lying_runs(
@@ -229,9 +237,7 @@ where
             continue;
         }
         if settled(run, tol, |t| follower.distance(t)) {
-            if let Some(overlap) = follower.overlap(run) {
-                overlaps.push(overlap);
-            }
+            overlaps.extend(follower.overlaps(run));
         } else if reason == IncompleteReason::Unseparated {
             contact_runs.push(run);
         }
@@ -298,6 +304,10 @@ where
 struct Follower<'a, A, B> {
     first: &'a A,
     second: &'a B,
+    /// The domains of the curves, each read as one turn where its ends
+    /// meet.
+    first_turn: ParameterDomain,
+    second_turn: ParameterDomain,
     /// Pairs of parameters `(t, s)` where the curves meet.
     known: Vec<(f64, f64)>,
     tol: Tolerance,
@@ -337,16 +347,41 @@ impl<A: ParametricCurve, B: ParametricCurve> Follower<'_, A, B> {
 
     /// The second curve's parameter of the foot of the first curve's point
     /// at `t`, with its distance, by Newton iteration from the known pair
-    /// nearest along the first curve, extrapolated to `t`.
+    /// nearest along the first curve, across its seam where that is
+    /// shorter, extrapolated to `t`. Where the second curve closes without a
+    /// period, an iteration held at one end is run from the other too.
     fn nearest_foot(&self, t: f64) -> Option<(f64, f64)> {
-        let &(near_t, near_s) = self
-            .known
-            .iter()
-            .min_by(|x, y| (x.0 - t).abs().total_cmp(&(y.0 - t).abs()))?;
+        // Both parameters lie in the first curve's bounds, so the way round
+        // its seam is one turn less: no division for each known pair.
+        let turn = if self.first_turn.is_periodic() {
+            self.first_turn.width()
+        } else {
+            f64::INFINITY
+        };
+        let (mut nearest, mut least) = (None, f64::INFINITY);
+        for &pair in &self.known {
+            let gap = (t - pair.0).abs();
+            let gap = if gap > turn - gap { turn - gap } else { gap };
+            if gap < least {
+                (nearest, least) = (Some(pair), gap);
+            }
+        }
+        let (near_t, near_s) = nearest?;
+        let step = self.first_turn.step(near_t, t);
         let d_first = self.first.derivative(near_t, 1);
         let d_second = self.second.derivative(near_s, 1);
         let ratio = d_first.dot(d_second) / d_second.dot(d_second).max(f64::MIN_POSITIVE);
-        self.newton(t, near_s + (t - near_t) * ratio)
+        let guess = near_s + step * ratio;
+        if self.second.period().is_some() || !self.second_turn.is_periodic() {
+            return self.newton(t, guess);
+        }
+        let foot = self.newton(t, self.second_turn.wrap(guess));
+        let across = foot
+            .and_then(|(s, _)| curve_domain(self.second).opposite_end(s))
+            .and_then(|end| self.newton(t, end));
+        foot.into_iter()
+            .chain(across)
+            .min_by(|x, y| x.1.total_cmp(&y.1))
     }
 
     /// The distance from the first curve's point at `t` to the second
@@ -363,6 +398,36 @@ impl<A: ParametricCurve, B: ParametricCurve> Follower<'_, A, B> {
             self.known.push((t, s));
             s
         })
+    }
+
+    /// The pairs of parameters where an end of the second curve lies on the
+    /// first: an overlap can stop there, between two samples of the first
+    /// curve.
+    fn second_ends(&self) -> Vec<(f64, f64)> {
+        let back = Follower {
+            known: self.known.iter().map(|&(t, s)| (s, t)).collect(),
+            ..self.swapped()
+        };
+        let first_domain = curve_domain(self.first);
+        self.second_turn
+            .finite_ends()
+            .filter_map(|s| {
+                let (t, distance) = back.nearest_foot(s)?;
+                (distance <= self.tol.confusion).then(|| (first_domain.wrap_period(t), s))
+            })
+            .collect()
+    }
+
+    /// The second curve followed onto the first, from no known pair.
+    fn swapped(&self) -> Follower<'_, B, A> {
+        Follower {
+            first: self.second,
+            second: self.first,
+            first_turn: self.second_turn,
+            second_turn: self.first_turn,
+            known: Vec::new(),
+            tol: self.tol,
+        }
     }
 
     /// Whether the first curve lies on the second at `t`: its point within
@@ -465,43 +530,126 @@ impl<A: ParametricCurve, B: ParametricCurve> Follower<'_, A, B> {
         })
     }
 
-    /// The overlap over the first curve's `run`: the second curve's
-    /// parameters followed along it. `None` where they do not move one
-    /// way, or cross the second curve's seam.
-    fn overlap(&mut self, (low, high): (f64, f64)) -> Option<CurveCurveOverlap> {
+    /// The overlaps over the first curve's `run`: the second curve's
+    /// parameters followed along it, split where they cross its seam into
+    /// one overlap per side (ADR 0012). None where they do not move one
+    /// way.
+    fn overlaps(&self, (low, high): (f64, f64)) -> Vec<CurveCurveOverlap> {
         if !(low.is_finite() && high.is_finite()) {
             // An unbounded overlap lies on an unbounded second curve: its
             // parameters follow the ends' only in the limit.
-            return None;
+            return Vec::new();
         }
-        let steps = (0..=RUN_SAMPLES)
-            .map(|k| self.foot(low + (high - low) * k as f64 / RUN_SAMPLES as f64))
-            .collect::<Option<Vec<f64>>>()?;
-        let same_direction = steps[RUN_SAMPLES] > steps[0];
-        let monotone = steps
+        // The caller found the curves within confusion over the run, up to
+        // it at the ends: rounding must not refuse an end again.
+        let samples: [f64; RUN_SAMPLES + 1] = std::array::from_fn(|k| {
+            if k == RUN_SAMPLES {
+                high
+            } else {
+                low + (high - low) * k as f64 / RUN_SAMPLES as f64
+            }
+        });
+        let Some(mut feet) = samples
+            .iter()
+            .map(|&t| self.nearest_foot(t).map(|foot| foot.0))
+            .collect::<Option<Vec<f64>>>()
+        else {
+            return Vec::new();
+        };
+        let period = self
+            .second_turn
+            .is_periodic()
+            .then(|| self.second_turn.width());
+        if let Some(period) = period {
+            self.unwind(&samples, &mut feet, period);
+        }
+        let same_direction = feet[RUN_SAMPLES] > feet[0];
+        let monotone = feet
             .windows(2)
             .all(|pair| (pair[1] > pair[0]) == same_direction && pair[1] != pair[0]);
         if !monotone {
-            return None;
+            return Vec::new();
         }
-        let (mut start, mut end) = (
-            steps[0].min(steps[RUN_SAMPLES]),
-            steps[0].max(steps[RUN_SAMPLES]),
-        );
+        let Some(cuts) = self.seam_crossings(&samples, &feet, period) else {
+            return Vec::new();
+        };
         let (second_low, second_high) = self.second.bounds();
-        if let Some(period) = self.second.period() {
-            let shift = ((start - second_low) / period).floor() * period;
-            (start, end) = (start - shift, end - shift);
+        cuts.windows(2)
+            .map(|pair| {
+                let ((start, start_foot), (end, end_foot)) = (pair[0], pair[1]);
+                let shift = period.map_or(0.0, |period| {
+                    period * whole_turns(0.5 * (start_foot + end_foot), second_low, period)
+                });
+                CurveCurveOverlap {
+                    first_range: (start, end),
+                    second_range: (
+                        (start_foot.min(end_foot) - shift).max(second_low),
+                        (start_foot.max(end_foot) - shift).min(second_high),
+                    ),
+                    same_direction,
+                }
+            })
+            .collect()
+    }
+
+    /// Moves the `feet` of the points at `samples` of the first curve by
+    /// whole periods so that they run on from the first of them, the way
+    /// the two curves' tangents say: each within a period after the one
+    /// before it, or `tol.parametric` short of it.
+    fn unwind(&self, samples: &[f64], feet: &mut [f64], period: f64) {
+        let middle = samples.len() / 2;
+        let along = self
+            .first
+            .derivative(samples[middle], 1)
+            .dot(self.second.derivative(feet[middle], 1));
+        let way = along.signum();
+        for k in 1..feet.len() {
+            let least = way * feet[k - 1] - self.tol.parametric;
+            feet[k] = way * shifted_from_start(way * feet[k], least, period);
         }
-        let slack = self.tol.parametric;
-        if start < second_low - slack || end > second_high + slack {
-            return None;
+    }
+
+    /// The ends of the run through `samples`, with the points between them
+    /// where it crosses the second curve's seam, as pairs of the first
+    /// curve's parameter and the second's, unwound as in `feet`. A crossing
+    /// within confusion along the curve of the cut before it or of the
+    /// run's end is that cut. `None` if a crossing is not found.
+    fn seam_crossings(
+        &self,
+        samples: &[f64],
+        feet: &[f64],
+        period: Option<f64>,
+    ) -> Option<Vec<(f64, f64)>> {
+        let last = samples.len() - 1;
+        let (start, end) = ((samples[0], feet[0]), (samples[last], feet[last]));
+        let Some(period) = period else {
+            return Some(vec![start, end]);
+        };
+        let seam = self.second.bounds().0;
+        let back = self.swapped();
+        let mut cuts = vec![start];
+        for k in 0..last {
+            let (from, to) = (feet[k], feet[k + 1]);
+            let crossing = seam + period * whole_turns(from.max(to), seam, period);
+            if crossing <= from.min(to) {
+                continue;
+            }
+            let (before, after) = (samples[k], samples[k + 1]);
+            let guess = before + (after - before) * ((crossing - from) / (to - from));
+            let t = back.newton(seam, guess)?.0.clamp(before, after);
+            let apart = self.first.point_at(t).distance(self.second.point_at(seam));
+            if apart > self.tol.confusion {
+                return None;
+            }
+            let from_cut = (cuts[cuts.len() - 1].0, t);
+            if longer_than_confusion(self.first, from_cut, self.tol)
+                && longer_than_confusion(self.first, (t, end.0), self.tol)
+            {
+                cuts.push((t, crossing));
+            }
         }
-        Some(CurveCurveOverlap {
-            first_range: (low, high),
-            second_range: (start.max(second_low), end.min(second_high)),
-            same_direction,
-        })
+        cuts.push(end);
+        Some(cuts)
     }
 }
 
@@ -715,7 +863,8 @@ fn longer_than_confusion<C: ParametricCurve>(curve: &C, run: (f64, f64), tol: To
 }
 
 /// Whether the curve parameter `t` lies within `run`, or within
-/// `tol.confusion` in space of its ends.
+/// `tol.confusion` in space of its ends, across the seam of a closed curve
+/// too.
 fn covers<C: ParametricCurve>(curve: &C, (low, high): (f64, f64), t: f64, tol: Tolerance) -> bool {
     let near = |end: f64| {
         let speed = if end.is_finite() {
@@ -723,7 +872,7 @@ fn covers<C: ParametricCurve>(curve: &C, (low, high): (f64, f64), t: f64, tol: T
         } else {
             0.0
         };
-        (t - end).abs() * speed <= tol.confusion
+        curve_turn(curve, tol).step(t, end).abs() * speed <= tol.confusion
     };
     (low..=high).contains(&t) || near(low) || near(high)
 }

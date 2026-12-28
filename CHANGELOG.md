@@ -19,6 +19,15 @@ the Python distribution are versioned in lockstep.
   contact so flat that the distance does not change, a hit's parameter can
   move.
 
+### Fixed
+
+- A B-spline arc lying on a circle, ellipse or closed B-spline is an overlap
+  wherever the closed curve's seam lies, however short the arc, and in
+  either order. An arc that crossed the seam, or started or ended there,
+  came back without its overlap or with part of it, as could a short arc
+  given second. An overlap crossing the seam is one overlap on each side of
+  it (#622).
+
 ## [0.58.0] - 2026-12-28
 
 ### Added

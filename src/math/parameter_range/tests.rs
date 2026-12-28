@@ -231,3 +231,20 @@ fn a_parameter_a_rounding_before_a_periodic_start_is_at_the_start() {
         Some(start)
     );
 }
+
+#[test]
+fn test_whole_turns_count_the_periods_from_the_start() {
+    assert_eq!(whole_turns(1.0, 1.0, 4.0), 0.0);
+    assert_eq!(whole_turns(4.9, 1.0, 4.0), 0.0);
+    assert_eq!(whole_turns(5.0, 1.0, 4.0), 1.0);
+    assert_eq!(whole_turns(0.9, 1.0, 4.0), -1.0);
+    assert_eq!(whole_turns(-7.5, 1.0, 4.0), -3.0);
+}
+
+#[test]
+fn test_nearest_turn_is_the_copy_nearest_the_target() {
+    assert_eq!(nearest_turn(0.5, 0.25, 4.0), 0.5);
+    assert_eq!(nearest_turn(0.5, 3.5, 4.0), 4.5);
+    assert_eq!(nearest_turn(3.5, 0.5, 4.0), -0.5);
+    assert_eq!(nearest_turn(0.5, -11.0, 4.0), -11.5);
+}
