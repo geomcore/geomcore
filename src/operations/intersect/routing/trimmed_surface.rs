@@ -451,9 +451,9 @@ impl Test<'_> {
 }
 
 /// `range` with each infinite end replaced by a parameter past which the
-/// curve stays outside `within`: one where the curve lies outside the box
-/// and moves away from its center, found by doubling. `None` when an end
-/// is infinite and there is no box, or the doubling never leaves it.
+/// curve stays outside `within`, found by doubling (see [`left_for_good`]).
+/// `None` when an end is infinite and there is no box, or the doubling
+/// never leaves it.
 fn bounded_range(
     curve: &Curve,
     range: (f64, f64),
@@ -463,7 +463,6 @@ fn bounded_range(
         return Some(range);
     }
     let bounds = within?;
-    let center = bounds.center();
     let anchor = if range.0.is_finite() {
         range.0
     } else if range.1.is_finite() {
@@ -475,8 +474,7 @@ fn bounded_range(
         let mut step = 1.0;
         for _ in 0..1100 {
             let parameter = anchor + direction * step;
-            let (point, derivative) = curve.first_derivatives(parameter);
-            if !bounds.encloses(point) && direction * (point - center).dot(derivative) > 0.0 {
+            if left_for_good(curve, parameter, direction, &bounds) {
                 return Some(parameter);
             }
             step *= 2.0;
@@ -497,6 +495,23 @@ fn bounded_range(
         leaving(1.0)?
     };
     Some((start, end))
+}
+
+/// Whether `curve`, a line, parabola or hyperbola, followed from
+/// `parameter` in `direction` (1 or -1), never comes back to `bounds`:
+/// along one axis it is past a side, moves away from it and does not bend
+/// back. A coordinate of these curves that moves away without bending back
+/// goes on doing both. Moving away from the center of the box is not
+/// enough: a line does so beside a long box it has yet to enter.
+fn left_for_good(curve: &Curve, parameter: f64, direction: f64, bounds: &BoundingBox) -> bool {
+    let (point, first, second) = curve.second_derivatives(parameter);
+    let (low, high) = (bounds.min_corner(), bounds.max_corner());
+    let past = |value: f64, low: f64, high: f64, speed: f64, bend: f64| {
+        (value > high && speed > 0.0 && bend >= 0.0) || (value < low && speed < 0.0 && bend <= 0.0)
+    };
+    past(point.x, low.x, high.x, direction * first.x, second.x)
+        || past(point.y, low.y, high.y, direction * first.y, second.y)
+        || past(point.z, low.z, high.z, direction * first.z, second.z)
 }
 
 /// The curve in `basis`'s parameters over `range`, mapped within a tenth

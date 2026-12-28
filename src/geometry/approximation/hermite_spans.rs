@@ -42,6 +42,11 @@ const SPLIT_MARGIN: f64 = 1.1;
 /// count assumes the Hermite error of a short span.
 const MAXIMUM_SPLIT: usize = 64;
 
+/// The deviation has stopped falling when a round of splits leaves more
+/// than this share of it: the Hermite error of a span cut in two falls to
+/// a sixty-fourth, and that of four spans made five to a quarter.
+const SETTLED_SHARE: f64 = 0.9;
+
 /// The fewest spans the sampled check starts from, so that a sample cannot
 /// miss a whole turn of a closed UV curve.
 const MINIMUM_SAMPLED_SPAN_COUNT: usize = 4;
@@ -180,7 +185,10 @@ pub(crate) trait SpanSource {
 
 /// The spans from the UV curve's knots, each sampled and split until
 /// within `budget / SAMPLING_MARGIN`, and their largest sampled deviation;
-/// refused past `span_limit` spans.
+/// refused past `span_limit` spans. Where splitting no longer lowers the
+/// deviation (see [`SETTLED_SHARE`]), what is left is no Hermite error,
+/// which the margin is for, but the distance of the curve itself from what
+/// it is mapped to: the spans are then accepted within the whole `budget`.
 pub(crate) fn sampled_spans<T: SpanSource>(
     composition: &T,
     (first, last): (f64, f64),
@@ -213,8 +221,13 @@ pub(crate) fn sampled_spans<T: SpanSource>(
     let pieces_asked = |deviation: f64| {
         (SPLIT_MARGIN * (deviation / accepted).powf(exponent)).min(MAXIMUM_SPLIT as f64)
     };
+    let mut before = f64::INFINITY;
     while deviations.iter().any(|&deviation| deviation > accepted) {
         let reached = deviations.iter().copied().fold(0.0, f64::max);
+        if reached <= budget && reached > SETTLED_SHARE * before {
+            break;
+        }
+        before = reached;
         // The runs of consecutive failing spans, which no knot of the UV
         // curve breaks, as `(first span, last span + 1, pieces)`: a run's
         // pieces are the sum it asks for, rounded up, so that four spans

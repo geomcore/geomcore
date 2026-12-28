@@ -23,6 +23,7 @@ use crate::math::parameter_domain::ParameterDomain;
 use crate::operations::extrema::CurveCurveExtremum;
 use crate::operations::intersect::numeric::bezier_pieces::curve_box;
 use crate::operations::intersect::numeric::curve_curve_hull::bspline_curve_curve;
+use crate::operations::intersect::numeric::curve_surface::range_reaching;
 use crate::operations::intersect::numeric::curve_surface_hull::{
     CurveSurfaceHits, bspline_curve_surface,
 };
@@ -182,12 +183,22 @@ fn hull_curve<'a, C: ParametricCurve>(curve: &'a C, cover: Option<&Aabb>) -> Opt
         })));
     }
     let source = curve.as_elementary()?;
+    let everywhere = (f64::NEG_INFINITY, f64::INFINITY);
+    hull_over(
+        curve,
+        cover.and_then(|b| inside(source, b)).unwrap_or(everywhere),
+    )
+}
+
+/// The elementary `curve` as a [`Hull`] over the part of its range within
+/// `reached`. `None` when that part is unbounded, or its B-spline does not
+/// fit in `f64`.
+fn hull_over<'a, C: ParametricCurve>(curve: &C, reached: (f64, f64)) -> Option<Hull<'a>> {
+    let source = curve.as_elementary()?;
     let (mut lo, mut hi) = curve.bounds();
-    if let Some((r0, r1)) = cover.and_then(|b| inside(source, b)) {
-        (lo, hi) = (lo.max(r0), hi.min(r1));
-        if lo >= hi {
-            return Some(Hull::Apart);
-        }
+    (lo, hi) = (lo.max(reached.0), hi.min(reached.1));
+    if lo >= hi {
+        return Some(Hull::Apart);
     }
     let range = ParameterRange::new((lo, hi), curve.period()).search_domain();
     let bspline = if range.is_periodic() {
@@ -206,8 +217,9 @@ fn hull_curve<'a, C: ParametricCurve>(curve: &'a C, cover: Option<&Aabb>) -> Opt
 /// `curve` with `surface` when the curve is a B-spline (or a trimmed one)
 /// and the surface converts to patches (see [`SurfacePatches::new`]), or
 /// the surface is a B-spline and the curve a B-spline or an elementary
-/// curve, with their parameters on the shapes themselves; `None` for any
-/// other pair, or when a shape's B-spline does not fit in `f64`.
+/// curve, or the curve is elementary and the surface swept (see
+/// [`elementary_curve_swept_surface`]), with their parameters on the
+/// shapes themselves; `None` for any other pair, or when a shape's B-spline does not fit in `f64`.
 pub(crate) fn curve_surface<C, S>(
     curve: &C,
     surface: &S,
@@ -238,8 +250,67 @@ where
             hull.carry_hits(curve, &mut hits);
             Some(hits)
         }
-        (None, None) => None,
+        (None, None) => elementary_curve_swept_surface(curve, surface, tol),
     }
+}
+
+/// Where along its range a curve is tested for lying on a surface: uneven
+/// fractions, which the crossings of a symmetric pair do not fall on.
+const LYING_SAMPLES: [f64; 5] = [0.43, 0.07, 0.91, 0.26, 0.68];
+
+/// [`curve_surface`] of an elementary curve with a swept surface, both
+/// converted: the curve over the part of it that can reach the surface,
+/// and the surface over the box of that part. `None` when that part is
+/// unbounded (a line along an extrusion's direction inside its prism, or
+/// an unbounded profile), and when the curve lies on the surface, as an
+/// edge does on its face: halving would never separate them, and costs
+/// ten times the samples that find the overlap.
+fn elementary_curve_swept_surface<C, S>(
+    curve: &C,
+    surface: &S,
+    tol: Tolerance,
+) -> Option<CurveSurfaceHits>
+where
+    C: ParametricCurve,
+    S: ParametricSurface,
+{
+    if surface.as_extrusion().is_none() && surface.as_revolution().is_none() {
+        return None;
+    }
+    let hull = if is_bounded(curve.bounds()) {
+        hull_curve(curve, None)?
+    } else {
+        let range = range_reaching(curve, surface, tol)?;
+        if range.0 <= range.1 && !is_bounded(range) {
+            return None;
+        }
+        hull_over(curve, range)?
+    };
+    let Hull::Curve(hull) = hull else {
+        return Some(CurveSurfaceHits::complete(Vec::new()));
+    };
+    let (start, end) = (hull.range.start(), hull.range.end());
+    let lies_on = LYING_SAMPLES.iter().all(|fraction| {
+        let point = curve.point_at(start + (end - start) * fraction);
+        surface.project_point(point, tol).distance <= tol.confusion
+    });
+    if lies_on {
+        return None;
+    }
+    let cover = || Some(grown(&curve_box(&hull.bspline), tol));
+    let patches = SurfacePatches::new(surface, cover)?;
+    let mut hits = patches
+        .patches()
+        .map(|patch| bspline_curve_surface(&hull.bspline, hull.range, patch, tol))
+        .reduce(|a, b| a.join(b, tol))?;
+    patches.carry_hits(&mut hits);
+    hull.carry_hits(curve, &mut hits);
+    Some(hits)
+}
+
+/// Whether both ends of `range` are finite.
+fn is_bounded(range: (f64, f64)) -> bool {
+    range.0.is_finite() && range.1.is_finite()
 }
 
 /// `curve`, paired with the B-spline `other`, as a [`Hull`] restricted

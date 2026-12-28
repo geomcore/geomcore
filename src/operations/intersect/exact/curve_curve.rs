@@ -268,7 +268,7 @@ impl IntersectExact<Circle> for Line {
             LinePlaneIntersection::Point(t, p) => {
                 let sine = self.direction().dot(plane.normal_direction());
                 if nearly_coplanar(sine * sine, circle.radius(), tol) {
-                    return line_near_circle_plane(self, circle, &plane, (t, p), tol);
+                    return line_near_circle_plane(self, circle, (t, p), tol);
                 }
                 if circle.contains(p, tol) {
                     LineCircleIntersection::Tangent(t, p)
@@ -747,16 +747,18 @@ fn line_flattened_onto_circle(
 fn line_near_circle_plane(
     line: &Line,
     circle: &Circle,
-    plane: &Plane,
     (t, p): (f64, Point),
     tol: Tolerance,
 ) -> LineCircleIntersection {
+    // Not taken from the caller: lent to a function of another codegen
+    // unit, its plane was copied to the stack on every call.
+    let plane = Plane::from_frame(circle.frame());
     let start = |x: f64, y: f64| {
         let q = plane.point_at(x, y);
         (line.parameter_of(q, tol), circle.parameter_of(q, tol))
     };
     let mut starts: InlineList<(f64, f64), 2> = InlineList::new();
-    match line_flattened_onto_circle(line, circle, plane, tol) {
+    match line_flattened_onto_circle(line, circle, &plane, tol) {
         LineCircle2DIntersection::Points((_, p1), (_, p2)) => {
             starts.push(start(p1.x, p1.y));
             starts.push(start(p2.x, p2.y));

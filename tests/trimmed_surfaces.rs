@@ -1492,3 +1492,39 @@ fn test_an_untrimmed_plane_and_cone_placed_at_its_apex_are_judged_over_the_model
         }
     }
 }
+
+/// Two rectangles crossing along a segment of 0.45, whose line moves away
+/// from the center of the box they share before it enters the box.
+#[test]
+fn test_planes_meet_where_their_line_enters_a_long_box_late() {
+    let face = |point: [f64; 3], normal: [f64; 3]| {
+        let plane = Plane::new(
+            Point::new(point[0], point[1], point[2]),
+            Vector::new(normal[0], normal[1], normal[2]),
+        )
+        .unwrap();
+        TrimmedSurface::new(plane, (-3.0, 2.0), (-1.0, 3.0)).unwrap()
+    };
+    let one = face(
+        [4.1045614, -3.5113555, 6.6774588],
+        [
+            -0.9134510422813296,
+            -0.3736902172971714,
+            0.16112980745828967,
+        ],
+    );
+    let other = face(
+        [4.3256386, -6.1781314, 5.5804362],
+        [-0.6988918073833412, 0.4169138044044255, 0.5811481061394549],
+    );
+    let found = one.intersect(&other, Tolerance::DEFAULT);
+    assert!(found.is_complete());
+    assert_eq!(found.curves().len(), 1);
+    let piece = &found.curves()[0];
+    let (start, end) = piece.parameter_range;
+    let length = piece
+        .curve
+        .point_at(start)
+        .distance(piece.curve.point_at(end));
+    assert!((length - 0.45181).abs() < 1e-5, "{length}");
+}

@@ -399,7 +399,7 @@ fn grown(b: Aabb, tol: Tolerance) -> Aabb {
 /// inside `surface`'s box: where an unbounded curve can meet the surface.
 /// `None` when either side does not say enough to work it out; a range
 /// with its start above its end when the curve misses the box entirely.
-fn range_reaching<C, S>(curve: &C, surface: &S, tol: Tolerance) -> Option<(f64, f64)>
+pub(crate) fn range_reaching<C, S>(curve: &C, surface: &S, tol: Tolerance) -> Option<(f64, f64)>
 where
     C: ParametricCurve,
     S: ParametricSurface,

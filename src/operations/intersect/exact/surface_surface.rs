@@ -86,6 +86,13 @@ pub enum PlaneConeIntersection {
     /// The plane cuts both nappes: the two branches of a hyperbola, the
     /// second the first turned half a turn about its centre.
     Hyperbola(Hyperbola, Hyperbola),
+    /// The two branches of a hyperbola, as in
+    /// [`Hyperbola`](Self::Hyperbola), of a plane passing beside the apex
+    /// a hair past the angle at which it holds a generator: between the
+    /// vertices of the branches the plane runs along that generator within
+    /// tolerance without crossing the cone, and touches it along the
+    /// segment from one vertex to the other.
+    HyperbolaTouchingBetween(Hyperbola, Hyperbola),
     /// The plane passes through the apex and contains two generators.
     TwoLines(Line, Line),
     /// The plane passes through the apex along a single generator.
@@ -893,7 +900,9 @@ impl IntersectExact<Cone> for Plane {
     /// generators only where its conic stays within confusion of them, and
     /// the conic where it does not: turned near a generator's angle, an
     /// ellipse or a hyperbola reaches far from the apex however small
-    /// `sigma` (ADR 0057). A cone placed at its apex
+    /// `sigma` (ADR 0057). Such a hyperbola's plane also touches the cone
+    /// between the two vertices when the nearest generator drifts from it
+    /// by at most `tol.confusion` over the same reach. A cone placed at its apex
     /// has no reference circle, and the generator is judged over the
     /// tolerance's model extent, `tol.confusion / tol.angular` from the
     /// apex. Trimmed patches are judged over their own reach instead.
@@ -928,7 +937,7 @@ impl IntersectExact<Cone> for Plane {
 pub(crate) fn plane_cone_within(
     plane: &Plane,
     cone: &Cone,
-    apex_reach: impl FnOnce() -> f64,
+    apex_reach: impl Fn() -> f64,
     tol: Tolerance,
 ) -> PlaneConeIntersection {
     let n = plane.normal_direction();
@@ -950,7 +959,7 @@ pub(crate) fn plane_cone_within(
         && let Some(section) = section_through_apex(
             (plane, cone),
             (sigma, s, sin_gamma, gamma - gamma_p),
-            apex_reach,
+            &apex_reach,
             tol,
         )
     {
@@ -1007,7 +1016,16 @@ pub(crate) fn plane_cone_within(
                 Hyperbola::new(center, n, x, major, minor)
                     .expect("hyperbola radii positive by construction")
             };
-            PlaneConeIntersection::Hyperbola(branch(m), branch(m * -1.0))
+            // Between the vertices the plane passes beside the nearest
+            // generator, at most `sigma` off it: a contact when the tilt
+            // cannot be told from tangent over the reach.
+            if sigma.abs() <= tol.confusion
+                && apex_reach() * (gamma - gamma_p).sin() <= tol.confusion
+            {
+                PlaneConeIntersection::HyperbolaTouchingBetween(branch(m), branch(m * -1.0))
+            } else {
+                PlaneConeIntersection::Hyperbola(branch(m), branch(m * -1.0))
+            }
         }
     }
 }

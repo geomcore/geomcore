@@ -198,7 +198,9 @@ impl std::error::Error for Curve3DToUvApproximationError {}
 /// [`deviation`](CurveApproximation2D::deviation) is the largest sampled
 /// distance between the surface's point at the UV curve's point at `t`
 /// and the 3D curve's point at `t`: each span is checked at nine points
-/// against half the asked deviation, so it is never proven.
+/// against half the asked deviation, or against the whole of it where the
+/// curve's own distance from the surface is what is left, so it is never
+/// proven.
 ///
 /// ```
 /// use geomcore::{

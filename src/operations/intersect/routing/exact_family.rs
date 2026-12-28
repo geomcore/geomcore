@@ -18,7 +18,7 @@ use crate::InlineList;
 use crate::base::tier::TierPoint;
 use crate::base::tier::operations::PointOperations;
 use crate::geometry::curves::{
-    Circle, Circle2D, Curve, Line, Line2D, ParametricCurve, PointExtrema,
+    Circle, Circle2D, Curve, Hyperbola, Line, Line2D, ParametricCurve, PointExtrema,
 };
 use crate::geometry::surfaces::ParametricSurface;
 use crate::math::parameter_range::in_range;
@@ -146,7 +146,10 @@ impl PlaneSection for PlaneConeIntersection {
             PlaneConeIntersection::Parabola(p) => {
                 curves.push(IntersectionCurve::in_space(p, false))
             }
-            PlaneConeIntersection::Hyperbola(h1, h2) => {
+            // Where the plane, which only holds a conic, touches one of the
+            // surfaces says nothing of the two surfaces touching.
+            PlaneConeIntersection::Hyperbola(h1, h2)
+            | PlaneConeIntersection::HyperbolaTouchingBetween(h1, h2) => {
                 curves.push(IntersectionCurve::in_space(h1, false));
                 curves.push(IntersectionCurve::in_space(h2, false));
             }
@@ -160,6 +163,27 @@ impl PlaneSection for PlaneConeIntersection {
             PlaneConeIntersection::ApexPoint(p) => points.push(p),
         }
     }
+}
+
+/// The two branches of a hyperbola, and the segment between their
+/// vertices, along which the surfaces touch.
+#[cold]
+fn hyperbola_touching_between(
+    first: Hyperbola,
+    second: Hyperbola,
+) -> Option<SurfaceSurfaceIntersection> {
+    let [start, end] = [first, second].map(|branch| ParametricCurve::point_at(&branch, 0.0));
+    let mut curves = vec![
+        IntersectionCurve::in_space(first, false),
+        IntersectionCurve::in_space(second, false),
+    ];
+    if let Ok(line) = Line::from_two_points(start, end) {
+        curves.push(IntersectionCurve {
+            parameter_range: (0.0, start.distance(end)),
+            ..IntersectionCurve::in_space(line, true)
+        });
+    }
+    Some(SurfaceSurfaceIntersection::exact(curves, Vec::new(), false))
 }
 
 /// The circles through the two points where a plane or a sphere touches a
@@ -252,6 +276,9 @@ impl PlaneConeIntersection {
             PlaneConeIntersection::Ellipse(e) => surface_curves([(e, false)]),
             PlaneConeIntersection::Parabola(p) => surface_curves([(p, false)]),
             PlaneConeIntersection::Hyperbola(h1, h2) => surface_curves([(h1, false), (h2, false)]),
+            PlaneConeIntersection::HyperbolaTouchingBetween(h1, h2) => {
+                hyperbola_touching_between(h1, h2)
+            }
             PlaneConeIntersection::TwoLines(l1, l2) => surface_curves([(l1, false), (l2, false)]),
             PlaneConeIntersection::TangentLine(l) => surface_curves([(l, true)]),
             PlaneConeIntersection::ApexPoint(p) => contact_point(p),
