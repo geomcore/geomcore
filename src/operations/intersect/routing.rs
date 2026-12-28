@@ -30,7 +30,7 @@ use crate::geometry::surfaces::{
     ParametricSurface, RevolutionSurface, Surface, TrimmedSurface,
 };
 use crate::math::parameter_range::ParameterRange;
-use crate::math::parameter_range::{in_range, nearest_end};
+use crate::math::parameter_range::{in_range, nearest_end, whole_turns};
 use crate::operations::intersect::numeric::embedding_2d::{Embed, intersect_numeric_2d};
 use crate::operations::intersect::numeric::marching::marching_intersection;
 use crate::operations::intersect::results::{CurveCurveOverlapList, SurfaceSurfaceIntersection};
@@ -550,7 +550,7 @@ pub(crate) fn clip_range(
         pieces.push(range);
         return pieces;
     }
-    let first_copy = ((range.0 - overlap.1) / period).floor();
+    let first_copy = whole_turns(range.0, overlap.1, period);
     let mut copies = InlineList::<(f64, f64), 3>::new();
     for step in 0..3 {
         let shift = (first_copy + f64::from(step)) * period;

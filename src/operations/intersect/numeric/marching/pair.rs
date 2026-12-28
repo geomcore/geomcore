@@ -12,6 +12,7 @@ use crate::Direction;
 use crate::geometry::surfaces::parametric_surface::{partials_span_a_plane, reference_widths};
 use crate::geometry::surfaces::{ElementarySurface, ParametricSurface};
 use crate::math::numeric::{solve_2x2, solve_3x3, solve_4x4};
+use crate::math::parameter_range::nearest_turn;
 use crate::{BoundingBox, HasBoundingBox, Point, Tolerance, Vector};
 
 /// The two surfaces whose intersection is marched, and the caller's box
@@ -469,9 +470,7 @@ where
             } else {
                 s.v_period()
             };
-            period.map_or(x[k], |period| {
-                x[k] + ((near[k] - x[k]) / period).round() * period
-            })
+            period.map_or(x[k], |period| nearest_turn(x[k], near[k], period))
         })
     }
 
@@ -995,9 +994,7 @@ fn in_length<const N: usize>(columns: [Vector; N]) -> ([Vector; N], [f64; N]) {
 #[inline]
 fn shortest_turns(delta: [f64; 4], periods: [Option<f64>; 4]) -> [f64; 4] {
     std::array::from_fn(|k| match periods[k] {
-        Some(period) if delta[k].abs() > 0.5 * period => {
-            delta[k] - (delta[k] / period).round() * period
-        }
+        Some(period) if delta[k].abs() > 0.5 * period => nearest_turn(delta[k], 0.0, period),
         _ => delta[k],
     })
 }

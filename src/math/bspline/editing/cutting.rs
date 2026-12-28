@@ -7,6 +7,7 @@ use std::ops::Range;
 use super::{HomogeneousPole, Lanes, Pole, PolePoint, Source, Weighted, refine, spans};
 use crate::math::bspline::curve::KnotVector;
 use crate::math::bspline::errors::BSplineSplitError;
+use crate::math::parameter_range::whole_turns;
 
 /// Checks the range `[first, last]` of a piece of `direction`. A periodic
 /// direction accepts any start, so a piece may cross the seam, but no more
@@ -341,7 +342,7 @@ fn stretch_knots(direction: &KnotVector, a: f64, b: f64) -> (Cow<'_, [f64]>, isi
     // from a guess corrected for rounding.
     let last_index = |x: f64, strict: bool| {
         let before = |k: f64| if strict { k < x } else { k <= x };
-        let tile = ((x - first) / period).floor();
+        let tile = whole_turns(x, first, period);
         let mut t = tile as isize * len
             + block.partition_point(|&k| before(k + period * tile)) as isize
             - 1;

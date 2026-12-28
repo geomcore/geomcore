@@ -22,7 +22,7 @@ use crate::geometry::curves::{
 };
 use crate::geometry::surfaces::uv_curve::from_curve::{OnSurfaceCheck, meridian_arc_to_uv};
 use crate::geometry::surfaces::{ElementarySurface, ParametricSurface, Plane, Restriction};
-use crate::math::parameter_range::ParameterRange;
+use crate::math::parameter_range::{ParameterRange, whole_turns};
 use crate::operations::intersect::results::{
     CurveSurfaceIntersection, CurveSurfaceOverlap, IntersectionCurve, SurfaceSurfaceIntersection,
 };
@@ -626,7 +626,7 @@ fn uv_cuts(
         for end in [ends.0, ends.1] {
             match period {
                 Some(period) => {
-                    let first = ((lowest - end) / period).floor() as i64;
+                    let first = whole_turns(lowest, end, period) as i64;
                     let last = ((highest - end) / period).ceil() as i64;
                     values.extend((first..=last).map(|copy| end + copy as f64 * period));
                 }

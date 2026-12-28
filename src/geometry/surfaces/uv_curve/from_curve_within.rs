@@ -42,6 +42,7 @@ use crate::geometry::approximation::hermite_spans::{
 };
 use crate::geometry::curves::{BSplineCurve, ParametricCurve};
 use crate::geometry::surfaces::ParametricSurface;
+use crate::math::parameter_range::nearest_turn;
 use crate::{Point, Point2D, Tolerance, Vector, Vector2D};
 
 /// The samples of the lift, evenly spaced over the curve's bounds. Each
@@ -296,7 +297,7 @@ impl ParameterDirection {
     /// `value` moved by whole wraps to be nearest `target`.
     fn nearest(&self, value: f64, target: f64) -> f64 {
         match self.wrap {
-            Some(wrap) => value + wrap * ((target - value) / wrap).round(),
+            Some(wrap) => nearest_turn(value, target, wrap),
             None => value,
         }
     }

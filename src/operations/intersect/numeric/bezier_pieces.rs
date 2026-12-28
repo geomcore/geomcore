@@ -10,6 +10,7 @@ use crate::geometry::curves::BSplineCurve;
 use crate::geometry::curves::ParametricCurve;
 use crate::math::bspline::surface::{self as bspline_surface, Interval};
 use crate::math::numeric::boxtree::{Aabb, boxes_apart};
+use crate::math::parameter_range::whole_turns;
 
 /// The Bézier pieces of a B-spline curve over a parameter range: one per
 /// knot span the range meets, cut to the range.
@@ -48,7 +49,7 @@ impl CurvePieces {
         match period {
             None => breaks.extend(knots.iter().copied().filter(|&k| k > lo && k < hi)),
             Some(period) => {
-                let mut copy = ((lo - knots[0]) / period).floor();
+                let mut copy = whole_turns(lo, knots[0], period);
                 while knots[0] + copy * period < hi {
                     let shift = copy * period;
                     breaks.extend(
@@ -114,7 +115,7 @@ impl CurvePieces {
 /// The index of the knot span containing `t` and the span `[a, b]`, the
 /// knots repeated every `period` on a periodic curve.
 fn span_around(knots: &[f64], period: Option<f64>, t: f64) -> (usize, (f64, f64)) {
-    let shift = period.map_or(0.0, |p| ((t - knots[0]) / p).floor() * p);
+    let shift = period.map_or(0.0, |p| whole_turns(t, knots[0], p) * p);
     let j = knots
         .partition_point(|&k| k + shift <= t)
         .clamp(1, knots.len() - 1);

@@ -14,7 +14,7 @@ use super::{CurveBasis, CurveTier};
 use crate::Tolerance;
 use crate::base::tier::operations::VectorOperations;
 use crate::math::numeric::brent_minimum_until;
-use crate::math::parameter_range::into_range;
+use crate::math::parameter_range::{into_range, shifted_from_start};
 use crate::operations::intersect::GenericCurveCurveHit;
 
 /// The most doublings of the step that brackets the nearest point.
@@ -159,8 +159,7 @@ pub(super) fn shallow_past_range<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P
         };
         match period {
             Some(period) => {
-                let shifted = parameter - low;
-                let shifted = shifted - period * (shifted / period).floor();
+                let shifted = shifted_from_start(parameter - low, 0.0, period);
                 let past = (shifted - (high - low)).min(period - shifted);
                 (past <= SHALLOW_TURN).then_some(past)
             }

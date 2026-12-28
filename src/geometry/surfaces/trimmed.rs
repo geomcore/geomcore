@@ -19,7 +19,7 @@ use crate::geometry::surfaces::{
 };
 use crate::math::bspline::curve::min_continuity_within;
 use crate::math::numeric::newton_min_1d;
-use crate::math::parameter_range::in_range;
+use crate::math::parameter_range::{in_range, whole_turns};
 use crate::{
     BoundingBox, Direction, HasBoundingBox, Point, Point2D, PointExtrema, SurfaceProjection,
     Tolerance, Transform, TransformError, Transformable, Vector, Vector2D,
@@ -118,7 +118,7 @@ fn intersected_range(
     }
     // Both ranges span at most a period, so at most two of the copies
     // starting from the last one ending before `face_range` meet it.
-    let first_copy = ((face_range.0 - requested.1) / period).floor();
+    let first_copy = whole_turns(face_range.0, requested.1, period);
     let mut pieces = (0..4).filter_map(|copy| overlap((first_copy + f64::from(copy)) * period));
     match (pieces.next(), pieces.next()) {
         (None, _) => Err(TrimmedSurfaceConstructionError::DisjointRanges),

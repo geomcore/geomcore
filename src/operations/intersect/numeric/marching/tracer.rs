@@ -7,6 +7,7 @@ use super::pair::{ParameterShifts, SurfacePair, TraceBox, moved};
 use crate::Direction;
 use crate::geometry::curves::fitting::segment_length;
 use crate::geometry::surfaces::{BSplineSurface, ParametricSurface};
+use crate::math::parameter_range::whole_turns;
 use crate::{Point, Tolerance, Vector};
 
 /// Where a trace left the trace box: the last point inside it, and the
@@ -731,7 +732,7 @@ fn knots_below(knots: &[f64], periodic: bool, at: f64, inclusive: bool) -> i64 {
     let first = knots[0];
     let period = knots[knots.len() - 1] - first;
     let once = &knots[..knots.len() - 1];
-    let turns = ((at - first) / period).floor();
+    let turns = whole_turns(at, first, period);
     turns as i64 * once.len() as i64 + below(once, at - turns * period)
 }
 

@@ -27,6 +27,7 @@ use crate::geometry::surfaces::{
 };
 use crate::math::bspline::curve::MAX_DEGREE;
 use crate::math::numeric::bernstein::{self, add_product, rising_roots};
+use crate::math::parameter_range::whole_turns;
 use crate::{Point, Point2D, Tolerance};
 
 /// How far, in multiples of the largest pole coordinate, knot removal may
@@ -260,7 +261,7 @@ impl Grid<'_> {
             return breaks.to_vec();
         };
         let first = breaks[0];
-        let periods = ((low - first) / period).floor()..=((high - first) / period).floor();
+        let periods = whole_turns(low, first, period)..=whole_turns(high, first, period);
         let mut lines = Vec::new();
         let mut n = *periods.start();
         while n <= *periods.end() {
@@ -283,7 +284,7 @@ impl Grid<'_> {
         let breaks = self.breaks[d];
         let (x, shift) = match self.periods[d] {
             Some(period) => {
-                let shift = ((x - breaks[0]) / period).floor() * period;
+                let shift = whole_turns(x, breaks[0], period) * period;
                 (x - shift, shift)
             }
             None => (x, 0.0),
