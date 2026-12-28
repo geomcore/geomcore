@@ -9,6 +9,12 @@ the Python distribution are versioned in lockstep.
 
 ## [Unreleased]
 
+### Added
+
+- `PlaneConeIntersection::HyperbolaTouchingBetween`, for a plane that runs
+  along a generator of the cone within tolerance between the two branches
+  it cuts (#616).
+
 ### Changed
 
 - A line, circle, ellipse or arc against an extrusion or a surface of
@@ -29,6 +35,10 @@ the Python distribution are versioned in lockstep.
   it, although the asked deviation was reached: a curve lying between half
   of it and the whole from the surface. Intersections of trimmed surfaces
   that map such a curve took seconds and now take milliseconds (#615).
+- A plane beside a cone's apex, turned a hair past the angle at which it
+  holds a generator, runs along that generator within tolerance and lost
+  the contact since 0.56.0. It is now given as a tangent curve between the
+  two branches of the hyperbola (#616).
 
 ## [0.57.1] - 2026-12-24
 

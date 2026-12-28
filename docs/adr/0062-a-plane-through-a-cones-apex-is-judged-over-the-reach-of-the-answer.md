@@ -36,3 +36,12 @@ Only the plane through the apex short of the tangent angle is judged on the reac
 A plane within confusion of the apex, but not through it, cuts a true conic. It was read as passing through the apex whatever its tilt. Its conic runs `offset / sin(tilt from the nearest generator)` from the apex at its nearest: near a generator's tilt, thousands of confusions, and an ellipse metres long was answered as a point.
 
 The apex, or the two generators through it, now stands for the conic only where that distance is within confusion, or where the offset is within the rounding of the placements. Otherwise the conic is answered as for a plane farther from the apex. The tangent rule above comes first and is unchanged: a generator that stays within confusion of the plane over the reach is the answer. So of the planes this decision reads as the apex alone because the sum exceeds confusion, those off the apex now give their conic; a plane through it still gives the apex. The six untrimmed cases of #526 above pass `1e-13` to `5e-5` from the apex, thousands of roundings or more, and give the ellipses they cut, not the apex.
+
+## Amendment: past tangent, the plane touches between the vertices of its hyperbola (#616)
+
+The tangent rule above judged only a plane short of the tangent angle. One turned as little past it, and beside the apex, cuts a hyperbola with one vertex near the apex and the other `offset / sin(tilt from the nearest generator)` away, and between the two it runs along the generator without crossing the cone: 0.48 confusions off it for 3,500 units, `1.4e-11` rad past tangent. The amendment for #562 answered the hyperbola alone, and the contact was lost.
+
+It is now `HyperbolaTouchingBetween`: the two branches, and the segment between their vertices as a tangent curve. The segment is never farther from the cone than the apex's offset, so the two terms do not add here; what the reach decides is whether the tilt can be told from tangent: `reach × drift <= tol.confusion`. The conic is kept, since the segment stops where the plane cuts into the cone. The reach is the one above, so an untrimmed cone placed at its apex is judged across the model, and gives its contact once trimmed.
+
+- **The tangent line in place of the hyperbola**, as short of the tangent angle: rejected. The far branch is a crossing, and its vertex can lie inside the patches.
+- **The segment whatever the tilt**: rejected. Every plane passing within confusion of an apex, at any angle, would carry a tangent curve a few confusions long between its vertices.

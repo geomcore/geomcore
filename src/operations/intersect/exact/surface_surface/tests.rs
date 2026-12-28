@@ -446,6 +446,44 @@ fn test_a_plane_near_a_cone_apex_is_tangent_when_offset_and_drift_add_up_within_
 }
 
 #[test]
+fn test_a_plane_past_tangent_touches_between_the_vertices_while_the_drift_is_within_confusion() {
+    // #616: beside the apex and turned into the cone, the plane runs along
+    // the nearest generator from one vertex of its hyperbola to the other.
+    // It is a contact while the generator's drift over the reach is within
+    // confusion, whichever side of the apex the plane is on.
+    let tol = Tolerance::DEFAULT;
+    let phi = 0.5_f64;
+    let cone = Cone::from_frame(Frame::WORLD, phi, 1.0).unwrap();
+    let reach = 10.0;
+    let section = |offset: f64, drift: f64| {
+        let turned = phi - (drift * tol.confusion / reach).asin();
+        let normal = Vector::new(turned.cos(), 0.0, -turned.sin());
+        let origin = cone.apex() + normal * (offset * tol.confusion);
+        let plane = Plane::new(origin, normal).unwrap();
+        (plane, plane_cone_within(&plane, &cone, || reach, tol))
+    };
+    for (offset, drift) in [(0.9, 0.9), (0.5, 0.01), (-0.5, 0.01), (-0.9, 0.9)] {
+        let (plane, result) = section(offset, drift);
+        let PlaneConeIntersection::HyperbolaTouchingBetween(first, second) = result else {
+            panic!("offset {offset}, drift {drift}: expected the contact, got {result:?}");
+        };
+        let (start, end) = (first.point_at(0.0), second.point_at(0.0));
+        for t in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let point = start + (end - start) * t;
+            assert!(plane.contains(point, tol), "{point:?} off the plane");
+            assert!(cone.contains(point, tol), "{point:?} off the cone");
+        }
+    }
+    for (offset, drift) in [(0.5, 1.1), (-0.5, 1.1), (1.1, 0.5)] {
+        let (_, result) = section(offset, drift);
+        assert!(
+            matches!(result, PlaneConeIntersection::Hyperbola(..)),
+            "offset {offset}, drift {drift}: expected the hyperbola alone, got {result:?}"
+        );
+    }
+}
+
+#[test]
 fn test_a_plane_cutting_just_into_a_cone_through_its_apex_keeps_both_lines() {
     // #526: the reach decides only the plane that misses the cone. Turned
     // 1e-8 into it, the plane cuts two generators about 1e-4 apart at unit
