@@ -127,3 +127,11 @@ fn test_midpoint_and_transformed() {
     let t = crate::Transform::scaling(Point::ORIGIN, 2.0);
     assert_eq!(a.transformed(t), t.apply_point(a));
 }
+
+#[test]
+fn test_largest_coordinate_is_the_farthest_from_zero() {
+    assert_eq!(Point::new(1.0, -5.0, 3.0).largest_coordinate(), 5.0);
+    assert_eq!(Point::new(-7.0, 5.0, 3.0).largest_coordinate(), 7.0);
+    assert_eq!(Point::new(1.0, 5.0, -8.0).largest_coordinate(), 8.0);
+    assert_eq!(Point::ORIGIN.largest_coordinate(), 0.0);
+}

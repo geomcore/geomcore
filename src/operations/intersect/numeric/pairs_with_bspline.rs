@@ -12,9 +12,10 @@
 //! circle, ellipse or hyperbola does not follow the curve's own parameter,
 //! so what the search finds is carried back to it.
 
-use crate::math::parameter_range::ParameterRange;
+use crate::math::parameter_range::{ParameterRange, nearest_turn};
 use crate::operations::search_domain::curve_domain;
 use std::borrow::Cow;
+use std::f64::consts::TAU;
 
 use crate::geometry::curves::{BSplineCurve, ElementaryCurve, ParametricCurve, TrimmedCurve};
 use crate::geometry::surfaces::ParametricSurface;
@@ -27,9 +28,7 @@ use crate::operations::intersect::numeric::curve_surface::range_reaching;
 use crate::operations::intersect::numeric::curve_surface_hull::{
     CurveSurfaceHits, bspline_curve_surface,
 };
-use crate::operations::intersect::numeric::surface_patches::{
-    SurfacePatches, grown, nearest, reach,
-};
+use crate::operations::intersect::numeric::surface_patches::{SurfacePatches, grown, reach};
 use crate::operations::intersect::results::sort_by_parameter;
 use crate::operations::intersect::{Completeness, CurveCurveRegion};
 use crate::{Point, Tolerance, Vector};
@@ -72,8 +71,8 @@ impl HullCurve<'_> {
         let point = || self.bspline.point_at(t);
         match self.source {
             None | Some(ElementaryCurve::Line(_) | ElementaryCurve::Parabola(_)) => t,
-            Some(ElementaryCurve::Circle(c)) => nearest(c.angle_of(point()), t),
-            Some(ElementaryCurve::Ellipse(e)) => nearest(e.angle_of(point()), t),
+            Some(ElementaryCurve::Circle(c)) => nearest_turn(c.angle_of(point()), t, TAU),
+            Some(ElementaryCurve::Ellipse(e)) => nearest_turn(e.angle_of(point()), t, TAU),
             Some(ElementaryCurve::Hyperbola(h)) => h.angle_of(point()),
         }
     }

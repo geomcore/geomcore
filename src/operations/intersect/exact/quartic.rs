@@ -46,7 +46,7 @@ use crate::geometry::curves::fitting::{
     quintic_hermite_spline, segment_length,
 };
 use crate::geometry::curves::{Curve, Curve2D, ParametricCurve};
-use crate::math::parameter_range::wrap_angle;
+use crate::math::parameter_range::{nearest_turn, whole_turns, wrap_angle};
 use crate::operations::intersect::exact::surface_surface::closest_points_of_axes;
 use crate::operations::intersect::{IntersectionCurve, SurfaceSurfaceIntersection};
 use crate::{
@@ -2157,7 +2157,7 @@ impl Component {
     fn starting_within_a_turn(mut self) -> Self {
         match &mut self {
             Component::Between { start, end, .. } => {
-                let shift = TAU * (*start / TAU).floor();
+                let shift = TAU * whole_turns(*start, 0.0, TAU);
                 *start -= shift;
                 *end -= shift;
             }
@@ -3733,10 +3733,10 @@ trait CurveFamily: Copy {
         for (side, (b, a)) in b_uv.iter_mut().zip(a.uv).enumerate() {
             let [u_angle, v_angle] = self.angles(side);
             if u_angle {
-                b.x += TAU * ((a.x - b.x) / TAU).round();
+                b.x = nearest_turn(b.x, a.x, TAU);
             }
             if v_angle {
-                b.y += TAU * ((a.y - b.y) / TAU).round();
+                b.y = nearest_turn(b.y, a.y, TAU);
             }
         }
         let seconds = a.second_derivatives.zip(b.second_derivatives);
@@ -3938,7 +3938,7 @@ trait CurveFamily: Copy {
     fn parameter_curve(&self, samples: &[Sample], side: usize) -> (Vec<Point2D>, Vec<Vector2D>) {
         let [u_angle, v_angle] = self.angles(side);
         let continued = |angle: f64, before: Option<f64>| match before {
-            Some(before) => angle + TAU * ((before - angle) / TAU).round(),
+            Some(before) => nearest_turn(angle, before, TAU),
             None => wrap_angle(angle),
         };
         let mut previous: Option<Point2D> = None;

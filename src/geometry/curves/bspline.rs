@@ -22,6 +22,7 @@ use crate::math::bspline::curve::SpanEnds;
 use crate::math::bspline::editing::{self, Elevation, Insertion, Lanes};
 use crate::math::numeric::boxtree::{Aabb, BoxTree, Lazy};
 use crate::math::numeric::quadrature;
+use crate::math::parameter_range::whole_turns;
 use crate::operations::projection::{CurveProjection, end_minima, grows_inward, snap_distance};
 use crate::{
     BSplineConstructionError, BSplineSplitError, DegreeElevationError, KnotInsertionError,
@@ -1603,7 +1604,7 @@ impl<P: TierPoint> GenericBSplineCurve<P> {
             .filter(|&k| k > start && k < end);
         let (shifts, period) = match self.knots.period() {
             Some(period) => {
-                let shift = |u: f64| ((u - start) / period).floor() as i64;
+                let shift = |u: f64| whole_turns(u, start, period) as i64;
                 (shift(first)..=shift(last), period)
             }
             None => (0..=0, 0.0),

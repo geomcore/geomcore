@@ -10,7 +10,13 @@
 //! - the part of `v` across `d` as `v - d * v.dot(d)`
 //!   (`Vector::component_perpendicular_to`);
 //! - a golden-section search for a least value (`brent_minimum`, which
-//!   takes fewer evaluations).
+//!   takes fewer evaluations);
+//! - a count of whole periods, `(.. / period).floor()` or `.round()`, or
+//!   the same over `TAU` (`whole_turns`, `shifted_from_start` and
+//!   `nearest_turn`);
+//! - a knot of a periodic direction from its period's knots
+//!   (`tiled_knot` and `tiled_flat_knot`);
+//! - the largest coordinate of a point (`Point::largest_coordinate`).
 //!
 //! The check reads one line at a time, so it catches the copies as they are
 //! usually written, not every way of spelling them.
@@ -18,12 +24,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The files the predicates live in: the vector forms, the direction forms
-/// and the tier-generic form the curves of both tiers share.
-const HOMES: [&str; 3] = [
+/// The files the predicates live in: the vector forms, the direction forms,
+/// the tier-generic form the curves of both tiers share, a point's own
+/// rounding, the knots of a direction and the rules of a parameter range.
+const HOMES: [&str; 6] = [
+    "src/base/point.rs",
     "src/base/vector.rs",
     "src/base/direction.rs",
     "src/base/tier.rs",
+    "src/math/bspline/curve.rs",
+    "src/math/parameter_range.rs",
 ];
 
 /// Every production `.rs` file under `directory`, recursively, test code
@@ -66,6 +76,17 @@ fn hand_written_predicate(line: &str) -> Option<&'static str> {
     if line.contains("5f64.sqrt() - 1.0") || line.contains("5.0_f64.sqrt() - 1.0") {
         return Some("a golden-section search: use brent_minimum");
     }
+    if ["period)", "TAU)"].iter().any(|turn| {
+        line.contains(&format!("/ {turn}.floor()")) || line.contains(&format!("/ {turn}.round()"))
+    }) {
+        return Some("whole periods: use whole_turns, shifted_from_start or nearest_turn");
+    }
+    if line.contains(".div_euclid(") && line.contains("period") {
+        return Some("a periodic knot: use tiled_knot or tiled_flat_knot");
+    }
+    if line.contains(".y.abs()).max(") && line.contains(".z.abs()") {
+        return Some("a point's largest coordinate: use Point::largest_coordinate");
+    }
     for (at, _) in line.match_indices(".dot(") {
         let vector = identifier_before(line, at);
         let argument = &line[at + ".dot(".len()..];
@@ -90,6 +111,11 @@ fn the_check_recognises_each_copy() {
     assert!(hand_written_predicate("x.dot(y).abs() <= tol.angular").is_some());
     assert!(hand_written_predicate("let p = w - a1 * w.dot(a1);").is_some());
     assert!(hand_written_predicate("let ratio = 0.5 * (5.0_f64.sqrt() - 1.0);").is_some());
+    assert!(hand_written_predicate("let n = ((u - start) / period).floor();").is_some());
+    assert!(hand_written_predicate("b.x += TAU * ((a.x - b.x) / TAU).round();").is_some());
+    assert!(hand_written_predicate("block[i] + period * k.div_euclid(n) as f64").is_some());
+    assert!(hand_written_predicate("p.x.abs().max(p.y.abs()).max(p.z.abs())").is_some());
+    assert!(hand_written_predicate("let n = whole_turns(u, start, period);").is_none());
     assert!(hand_written_predicate("let p = w.component_perpendicular_to(a1);").is_none());
     assert!(hand_written_predicate("if !a.is_parallel(b, tol.angular) {").is_none());
 }

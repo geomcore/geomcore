@@ -172,10 +172,7 @@ fn rounding<P: CurveTier>(
     first_range: (f64, f64),
     second_range: (f64, f64),
 ) -> f64 {
-    let largest = |point: P| {
-        let point = point.embedded();
-        point.x.abs().max(point.y.abs()).max(point.z.abs())
-    };
+    let largest = |point: P| point.embedded().largest_coordinate();
     let reach = |(low, high): (f64, f64)| {
         [low, high]
             .into_iter()

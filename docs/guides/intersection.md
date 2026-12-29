@@ -157,9 +157,8 @@ along a curved overlap, since no budget would separate its pieces; it is
 unsettled. A
 stretch where the operands only touch (they part as the square of the
 distance from the contact) is one hit at the closest approach, with
-multiplicity 2, and the result stays `Complete`; an overlap between curves whose
-range on the second curve would cross that curve's seam is not joined,
-and keeps its hits and region.
+multiplicity 2, and the result stays `Complete`. Between two curves, an
+overlap that crosses the seam of either is one overlap on each side of it.
 
 The search reports whether it finished: the result's method is
 `Numeric`, and its completeness is `Complete` when every piece pair

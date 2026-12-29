@@ -430,6 +430,13 @@ fn verify_on_surface(
     verify_on_surface_at(surface, uv_curve, curve_point, &CHECK_PARAMS, tol, check)
 }
 
+/// Whether two points are the same within the confusion distance, or a
+/// few ulps of the coordinates where those are larger, as
+/// [`verify_on_surface_at`] measures.
+fn close(point: Point, other: Point, tol: Tolerance) -> bool {
+    point.distance(other) <= tol.confusion_at(other.largest_coordinate())
+}
+
 /// [`verify_on_surface`] at the given sample parameters.
 fn verify_on_surface_at(
     surface: &(impl ParametricSurface + ?Sized),
@@ -445,7 +452,7 @@ fn verify_on_surface_at(
     let mut coordinate: f64 = 0.0;
     for &t in params {
         let p = curve_point(t);
-        coordinate = coordinate.max(p.x.abs()).max(p.y.abs()).max(p.z.abs());
+        coordinate = coordinate.max(p.largest_coordinate());
     }
     let tolerance = tol.confusion_at(coordinate);
 
@@ -534,10 +541,7 @@ fn spline_on_plane(
     let normal = frame.z_direction();
     let mut coordinate: f64 = 0.0;
     for pole in spline.poles() {
-        coordinate = coordinate
-            .max(pole.x.abs())
-            .max(pole.y.abs())
-            .max(pole.z.abs());
+        coordinate = coordinate.max(pole.largest_coordinate());
     }
     let tolerance = tol.confusion_at(coordinate);
     // The distance to the plane through its frame, the frame the poles are

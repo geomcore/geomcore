@@ -971,9 +971,8 @@ fn same_conic<A: Conic, B: Conic>(first: &A, second: &B, tol: Tolerance) -> bool
 /// coordinates' rounding, so at least a few ulps of its largest
 /// coordinate.
 fn point_tolerance(p: Point, tol: Tolerance) -> Tolerance {
-    let coord = p.x.abs().max(p.y.abs()).max(p.z.abs());
     Tolerance {
-        confusion: tol.confusion_at(coord),
+        confusion: tol.confusion_at(p.largest_coordinate()),
         ..tol
     }
 }

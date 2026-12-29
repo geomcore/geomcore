@@ -11,7 +11,7 @@
 
 use super::bezier::walk;
 use super::{Count, Edit, Edited, Kept, Lanes, One, Pole, Source};
-use crate::math::bspline::curve::{KnotVector, LARGE, MAX_DEGREE, flat_knots};
+use crate::math::bspline::curve::{KnotVector, LARGE, MAX_DEGREE, flat_knots, tiled_flat_knot};
 use crate::math::bspline::errors::DegreeElevationError;
 
 /// Raising the degree by the amount: see [`elevate`].
@@ -159,20 +159,8 @@ impl Plan {
             direction.flat(),
         );
         let spans = knots.len() - 1;
-        let (first, last) = (knots[0], knots[spans]);
-        let period = last - first;
         let seam = mults[0] as usize;
-        // Flat knot `j` of the periodic direction tiled endlessly (one
-        // period is `flat` without its trailing seam run), as the
-        // evaluator sees it.
-        let tiled = |j: isize| {
-            let (k, shift) = (j.rem_euclid(n as isize) as usize, j.div_euclid(n as isize));
-            match shift {
-                0 => flat[k],
-                1 if flat[k] == first => last,
-                _ => flat[k] + period * shift as f64,
-            }
-        };
+        let tiled = |j: isize| tiled_flat_knot(flat, n, j);
         // The first raised pole spans `p - seam` raised knots before the
         // seam, which must be knots of the sweep: step back over whole
         // knots until their raised copies cover them. `start` is the flat

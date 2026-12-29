@@ -8,7 +8,7 @@
 //! or ellipse does not follow the shape's own angle, so what a search finds
 //! on the patches is carried back to it.
 
-use crate::math::parameter_range::ParameterRange;
+use crate::math::parameter_range::{ParameterRange, nearest_turn};
 use crate::operations::search_domain::{u_domain, v_domain};
 use std::borrow::Cow;
 use std::f64::consts::{FRAC_PI_2, TAU};
@@ -212,12 +212,6 @@ pub(crate) fn reach(b: &Aabb, origin: Point, direction: impl Into<Vector>) -> (f
     })
 }
 
-/// The representative of the angle `angle` nearest `x`.
-pub(crate) fn nearest(angle: f64, x: f64) -> f64 {
-    let d = angle - x;
-    x + d - TAU * (d / TAU).round()
-}
-
 /// How the parameter of a B-spline patch along one direction maps to the
 /// surface's.
 enum Direction {
@@ -271,9 +265,11 @@ impl Direction {
     fn carried(&self, x: f64) -> f64 {
         match self {
             Direction::Straight => x,
-            Direction::CircleAngle { circle, arc } => nearest(circle.angle_of(arc.point_at(x)), x),
+            Direction::CircleAngle { circle, arc } => {
+                nearest_turn(circle.angle_of(arc.point_at(x)), x, TAU)
+            }
             Direction::EllipseAngle { ellipse, arc } => {
-                nearest(ellipse.angle_of(arc.point_at(x)), x)
+                nearest_turn(ellipse.angle_of(arc.point_at(x)), x, TAU)
             }
         }
     }

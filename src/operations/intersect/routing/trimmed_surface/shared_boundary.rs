@@ -13,7 +13,7 @@
 
 use crate::geometry::curves::{Curve2D, Line2D, ParametricCurve, ParametricCurve2D};
 use crate::geometry::surfaces::{ElementarySurface, Restriction, UvCurveTo3DError};
-use crate::math::parameter_range::{nearest_end, representative};
+use crate::math::parameter_range::{nearest_end, representative, whole_turns};
 use crate::operations::intersect::results::IntersectionCurve;
 use crate::{Point, Point2D, Tolerance, Vector, Vector2D};
 
@@ -173,7 +173,7 @@ fn common_pieces(
         return common_piece(first, second, slack).into_iter().collect();
     };
     let full = |range: (f64, f64)| range.1 - range.0 >= period - slack;
-    let shift = period * ((second.0 - first.0) / period).floor();
+    let shift = period * whole_turns(second.0, first.0, period);
     let second = (second.0 - shift, second.1 - shift);
     if full(second) {
         return common_piece(first, first, slack).into_iter().collect();

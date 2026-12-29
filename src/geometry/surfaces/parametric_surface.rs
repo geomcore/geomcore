@@ -1306,13 +1306,13 @@ fn lies_on_collapsed_line(
     (across_first, across_last): (f64, f64),
 ) -> bool {
     const ROUNDING: f64 = 64.0 * f64::EPSILON;
-    let coordinates = point.x.abs().max(point.y.abs()).max(point.z.abs());
     let finite_magnitude = |bound: f64| if bound.is_finite() { bound.abs() } else { 0.0 };
     let across_magnitude = across
         .abs()
         .max(finite_magnitude(across_first))
         .max(finite_magnitude(across_last));
-    let rounding = ROUNDING * (coordinates + mixed.magnitude() * width * across_magnitude);
+    let rounding =
+        ROUNDING * (point.largest_coordinate() + mixed.magnitude() * width * across_magnitude);
     partial.magnitude() * width <= rounding
 }
 

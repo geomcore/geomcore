@@ -267,8 +267,7 @@ fn keep(found: &mut InlineList<NearestApproach, 2>, place: Place, tol: Tolerance
 /// The approach at `place`, when the curves stand within confusion there.
 fn within_confusion(place: Place, tol: Tolerance) -> Option<NearestApproach> {
     let point = place.p + (place.q - place.p) * 0.5;
-    let largest = point.x.abs().max(point.y.abs()).max(point.z.abs());
-    let confusion = tol.confusion_at(largest);
+    let confusion = tol.confusion_at(point.largest_coordinate());
     (place.squared.sqrt() <= confusion).then_some(NearestApproach {
         first_parameter: place.s,
         second_parameter: place.t,
@@ -432,7 +431,7 @@ where
     let mut fraction = tol.confusion / length;
     let largest = [place.p, place.q]
         .iter()
-        .map(|point| point.x.abs().max(point.y.abs()).max(point.z.abs()))
+        .map(|point| point.largest_coordinate())
         .fold(0.0, f64::max);
     let left = place.squared.sqrt() - POINT_ROUNDING * largest;
     let mut best = place;
