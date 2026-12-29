@@ -13,13 +13,9 @@
 use super::{CurveBasis, CurveTier};
 use crate::Tolerance;
 use crate::base::tier::operations::VectorOperations;
+use crate::math::numeric::brent_minimum_until;
 use crate::math::parameter_range::into_range;
 use crate::operations::intersect::GenericCurveCurveHit;
-
-/// The most halvings of the golden-section search: its bracket shrinks by
-/// `0.618` per step, so 80 steps take a bracket the size of the curve's
-/// range down to rounding.
-const GOLDEN_STEPS: u32 = 80;
 
 /// The most doublings of the step that brackets the nearest point.
 const BRACKET_STEPS: u32 = 64;
@@ -55,9 +51,10 @@ pub(super) fn lies_on_both<P: CurveTier>(
 /// The distance from the first curve's point to the second curve's foot
 /// is searched from `start` (taken into the range) outwards, by steps
 /// doubling from a confusion's length, until it grows again or the range
-/// ends; golden-section search then finds its least value in that bracket.
-/// The search stops early wherever the distance is within a millionth of
-/// confusion: a crossing.
+/// ends; [`brent_minimum_until`] then finds its least value in that
+/// bracket, to a millionth of confusion along the curve. The search stops
+/// early wherever the distance is within a millionth of confusion: a
+/// crossing.
 #[cold]
 #[inline(never)]
 pub(super) fn settled_hit<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P>>(
@@ -97,6 +94,7 @@ pub(super) fn settled_hit<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P>>(
     } else {
         tol.confusion
     };
+    let resolution = (1e-6 * step).max(4.0 * f64::EPSILON);
     let (low, high) = first_range;
     let clamp = |s: f64| s.clamp(low, high);
     let (before, after) = (foot(clamp(start - step)), foot(clamp(start + step)));
@@ -122,36 +120,11 @@ pub(super) fn settled_hit<P: CurveTier, A: CurveBasis<P>, B: CurveBasis<P>>(
         step *= 2.0;
     }
     if best.0 > crossing && outer != inner {
-        // Golden-section search between `previous` and `outer`, around
-        // `inner`.
-        let ratio = 0.5 * (5.0_f64.sqrt() - 1.0);
-        let (mut a, mut b) = if previous < outer {
-            (previous, outer)
-        } else {
-            (outer, previous)
-        };
-        let mut x = b - ratio * (b - a);
-        let mut y = a + ratio * (b - a);
-        let (mut at_x, mut at_y) = (foot(x), foot(y));
-        for _ in 0..GOLDEN_STEPS {
-            if at_x.0 < best.0 {
-                (inner, best) = (x, at_x);
-            }
-            if at_y.0 < best.0 {
-                (inner, best) = (y, at_y);
-            }
-            if best.0 <= crossing || (b - a) * speed <= crossing {
-                break;
-            }
-            if at_x.0 < at_y.0 {
-                (b, y, at_y) = (y, x, at_x);
-                x = b - ratio * (b - a);
-                at_x = foot(x);
-            } else {
-                (a, x, at_x) = (x, y, at_y);
-                y = a + ratio * (b - a);
-                at_y = foot(y);
-            }
+        // The least distance between `previous` and `outer`, around `inner`.
+        let nearest = brent_minimum_until(|s| foot(s).0, previous, outer, resolution, crossing);
+        let at_nearest = foot(nearest);
+        if closer(at_nearest.0, best.0) {
+            (inner, best) = (nearest, at_nearest);
         }
     }
     within(best).then(|| found(inner, best))

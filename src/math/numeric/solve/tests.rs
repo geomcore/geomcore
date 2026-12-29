@@ -81,6 +81,34 @@ fn test_brent_minimum() {
 }
 
 #[test]
+fn test_brent_minimum_evaluates_no_parameter_twice() {
+    let evaluated = std::cell::RefCell::new(Vec::new());
+    let distance = |x: f64| {
+        evaluated.borrow_mut().push(x);
+        (x - 0.3).abs()
+    };
+    let x = brent_minimum(distance, 0.0, 1.0, 1e-13);
+    assert!((x - 0.3).abs() < 1e-12);
+    let mut parameters = evaluated.into_inner();
+    let evaluations = parameters.len();
+    parameters.sort_unstable_by(f64::total_cmp);
+    parameters.dedup();
+    assert_eq!(parameters.len(), evaluations);
+}
+
+#[test]
+fn test_brent_minimum_until_stops_at_a_value_low_enough() {
+    let last = std::cell::Cell::new(f64::INFINITY);
+    let distance = |x: f64| {
+        assert!(last.get() > 1e-3, "evaluated after a value low enough");
+        last.set((x - 0.3).abs());
+        last.get()
+    };
+    let x = brent_minimum_until(distance, 0.0, 1.0, 1e-13, 1e-3);
+    assert_eq!((x - 0.3).abs(), last.get());
+}
+
+#[test]
 fn test_solve_3x3_verdict_does_not_depend_on_the_units_of_the_unknowns() {
     // A Newton step on `C(t) - S(u, v)` for a segment crossing a plane at
     // a slope of 1e-8: the column of `t` is the segment's derivative, a

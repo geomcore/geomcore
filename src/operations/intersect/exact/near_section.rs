@@ -41,7 +41,7 @@
 
 use super::conic::{CLOSED_CONIC_SAMPLES, Conic, ConicShape, Quadric, section_edges};
 use crate::geometry::curves::ParametricCurve;
-use crate::math::numeric::{quadratic_roots, roots_with_tangency, solve_trig};
+use crate::math::numeric::{brent_minimum, quadratic_roots, roots_with_tangency, solve_trig};
 use crate::math::parameter_range::wrap_angle;
 use crate::operations::intersect::implicit::{Implicit, QuadricEquation, TorusEquation};
 use crate::operations::intersect::{ConicSurfaceHit, ConicSurfaceIntersection};
@@ -53,8 +53,8 @@ use std::f64::consts::TAU;
 /// equation is steep enough for its roots to answer.
 pub(crate) const NEAR: f64 = 64.0;
 
-/// Steps of bisection or golden section along a stretch: enough to bring
-/// a parameter of a full turn to the rounding of `2π`.
+/// Steps of bisection along a stretch: enough to bring a parameter of a
+/// full turn to the rounding of `2π`.
 const STEPS: usize = 64;
 
 /// Samples along a run within the tolerance where the distance's sign is
@@ -476,7 +476,7 @@ fn sign_change(at: &impl Fn(f64) -> f64, low: f64, high: f64, at_low: f64) -> f6
 }
 
 /// Where the distance is smallest between `low` and `high`: the smallest
-/// of a few samples, refined by golden section between its neighbours.
+/// of a few samples, refined between its neighbours.
 fn nearest(at: &impl Fn(f64) -> f64, low: f64, high: f64) -> f64 {
     const SAMPLES: usize = 16;
     let step = (high - low) / SAMPLES as f64;
@@ -484,23 +484,11 @@ fn nearest(at: &impl Fn(f64) -> f64, low: f64, high: f64) -> f64 {
     let best = (0..=SAMPLES)
         .min_by(|&i, &j| at(sample(i)).abs().total_cmp(&at(sample(j)).abs()))
         .unwrap_or(0);
-    let (mut left, mut right) = (
+    let (left, right) = (
         sample(best.saturating_sub(1)),
         sample((best + 1).min(SAMPLES)),
     );
-    let ratio = 0.5 * (5f64.sqrt() - 1.0);
-    for _ in 0..STEPS {
-        let (first, second) = (
-            right - ratio * (right - left),
-            left + ratio * (right - left),
-        );
-        if at(first).abs() <= at(second).abs() {
-            right = second;
-        } else {
-            left = first;
-        }
-    }
-    0.5 * (left + right)
+    brent_minimum(|t| at(t).abs(), left, right, 4.0 * f64::EPSILON)
 }
 
 #[cfg(test)]

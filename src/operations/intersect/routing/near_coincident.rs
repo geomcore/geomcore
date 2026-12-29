@@ -20,6 +20,7 @@ use crate::geometry::curves::{
     Circle, Circle2D, Ellipse, Ellipse2D, Hyperbola, Hyperbola2D, Line, Line2D, Parabola,
     Parabola2D,
 };
+use crate::math::numeric::brent_minimum;
 use crate::math::parameter_range::into_range;
 use crate::operations::intersect::numeric::embedding_2d::ToSpace;
 use crate::operations::intersect::results::{CurveCurveHitList, CurveCurveOverlapList};
@@ -48,9 +49,6 @@ const SAMPLES: usize = 64;
 
 /// The most halvings that place a stretch's end.
 const BISECTIONS: u32 = 64;
-
-/// The most halvings of the golden-section search for a dip.
-const GOLDEN_STEPS: u32 = 80;
 
 /// A curve as a conic in space: its origin, and its frame and shape;
 /// `None` for a line.
@@ -276,11 +274,10 @@ fn distance_bound(
 /// first range and halfway between each two read within confusion. A
 /// stretch starts and ends where the distance crosses confusion, bisected
 /// between the samples on either side; a sample nearer than its
-/// neighbours, beyond confusion, is searched for a dip below it by golden
-/// section. A stretch also ends where the foot jumps across the second
-/// range, at the seam of a closed second curve. The confusion is shrunk by
-/// the rounding of the coordinates, so the stretch lies within confusion
-/// as given.
+/// neighbours, beyond confusion, is searched for a dip below it. A stretch
+/// also ends where the foot jumps across the second range, at the seam of a
+/// closed second curve. The confusion is shrunk by the rounding of the
+/// coordinates, so the stretch lies within confusion as given.
 #[cold]
 #[inline(never)]
 pub(super) fn stretches_within_confusion<P, A, B>(
@@ -448,30 +445,14 @@ where
     GenericCurveCurveIntersection::exact(hits, overlaps)
 }
 
-/// The parameter in `[a, b]` where `gap` is least, by golden-section
-/// search, when the distance there is within confusion; `None` otherwise.
+/// The parameter in `[a, b]` where `gap` is least, when the distance there
+/// is within confusion; `None` otherwise.
 fn dip_within(gap: &impl Fn(f64) -> (f64, f64, bool), a: f64, b: f64) -> Option<f64> {
-    let ratio = 0.5 * (5.0_f64.sqrt() - 1.0);
-    let (mut a, mut b) = (a, b);
-    let mut x = b - ratio * (b - a);
-    let mut y = a + ratio * (b - a);
-    let (mut at_x, mut at_y) = (gap(x).0, gap(y).0);
-    for _ in 0..GOLDEN_STEPS {
-        if b - a <= 0.0 || (b - a).is_nan() || x <= a || y >= b {
-            break;
-        }
-        if at_x < at_y {
-            (b, y, at_y) = (y, x, at_x);
-            x = b - ratio * (b - a);
-            at_x = gap(x).0;
-        } else {
-            (a, x, at_x) = (x, y, at_y);
-            y = a + ratio * (b - a);
-            at_y = gap(y).0;
-        }
-    }
-    [a, x, y, b]
+    let least = brent_minimum(|s| gap(s).0, a, b, 4.0 * f64::EPSILON);
+    [a, least, b]
         .into_iter()
-        .filter(|&s| gap(s).2)
-        .min_by(|&s, &u| gap(s).0.total_cmp(&gap(u).0))
+        .map(|s| (s, gap(s)))
+        .filter(|(_, (_, _, within))| *within)
+        .min_by(|(_, x), (_, y)| x.0.total_cmp(&y.0))
+        .map(|(s, _)| s)
 }

@@ -460,7 +460,24 @@ fn curvature(hh: f64, g: f64) -> f64 {
 
 /// Brent's minimum of `f` on `[a, b]` (no bracket requirement beyond the
 /// interval): parabolic interpolation with golden-section fallback.
+///
+/// The minimum is placed to within `tol` times the larger of 1 and its
+/// size, so a `tol` below the rounding of a double is never met. The ends
+/// are approached but not evaluated.
 pub(crate) fn brent_minimum(f: impl Fn(f64) -> f64, a: f64, b: f64, tol: f64) -> f64 {
+    brent_minimum_until(f, a, b, tol, f64::NEG_INFINITY)
+}
+
+/// [`brent_minimum`], ended at the first parameter where `f` is `enough`
+/// or less: where a distance is a crossing already, the rest of the search
+/// would only polish its rounding.
+pub(crate) fn brent_minimum_until(
+    f: impl Fn(f64) -> f64,
+    a: f64,
+    b: f64,
+    tol: f64,
+    enough: f64,
+) -> f64 {
     const GOLD: f64 = 0.381_966_011_250_105_1;
     let (mut lo, mut hi) = (a.min(b), a.max(b));
     let (mut x, mut w, mut v) = (
@@ -468,13 +485,14 @@ pub(crate) fn brent_minimum(f: impl Fn(f64) -> f64, a: f64, b: f64, tol: f64) ->
         lo + GOLD * (hi - lo),
         lo + GOLD * (hi - lo),
     );
-    let (mut fx, mut fw, mut fv) = (f(x), f(x), f(x));
+    let mut fx = f(x);
+    let (mut fw, mut fv) = (fx, fx);
     let (mut d, mut e): (f64, f64) = (0.0, 0.0);
     for _ in 0..200 {
         let mid = 0.5 * (lo + hi);
         let tol1 = tol * x.abs().max(1.0) + 1e-300;
         let tol2 = 2.0 * tol1;
-        if (x - mid).abs() <= tol2 - 0.5 * (hi - lo) {
+        if fx <= enough || (x - mid).abs() <= tol2 - 0.5 * (hi - lo) {
             return x;
         }
         let mut p = 0.0;
